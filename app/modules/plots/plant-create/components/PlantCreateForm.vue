@@ -202,15 +202,6 @@ async function onCancel(): Promise<void> {
         @update:model-value="customNameError = ''"
       />
 
-      <v-alert
-        v-if="store.hasCreateError"
-        type="error"
-        variant="tonal"
-        class="mb-4"
-      >
-        {{ $t('pages.newPlant.saveError') }}
-      </v-alert>
-
       <v-btn
         type="submit"
         block

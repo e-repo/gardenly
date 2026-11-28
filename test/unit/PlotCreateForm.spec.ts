@@ -1,7 +1,7 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -12,6 +12,8 @@ import type { GardenRepository } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
 import PlotCreateForm from '~/modules/plots/plot-create/components/PlotCreateForm.vue';
 import { usePlotsStore } from '~/modules/plots/garden/store';
+import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
+import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const { repositoryRef } = vi.hoisted(() => ({
   repositoryRef: { current: null as GardenRepository | null },
@@ -20,8 +22,16 @@ const { repositoryRef } = vi.hoisted(() => ({
 mockNuxtImport('useGardenRepository', () => () => repositoryRef.current);
 
 const FormTestHost = defineComponent({
-  components: { PlotCreateForm, VApp },
-  template: '<v-app><PlotCreateForm /></v-app>',
+  components: { AppErrorNotification, PlotCreateForm, VApp },
+  template: '<v-app><PlotCreateForm /><AppErrorNotification /></v-app>',
+});
+
+vi.stubGlobal('visualViewport', {
+  scale: 1,
+  offsetLeft: 0,
+  offsetTop: 0,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
 });
 
 async function mountForm(repository: GardenRepository) {
@@ -39,6 +49,7 @@ async function mountForm(repository: GardenRepository) {
   await router.isReady();
 
   const wrapper = mount(FormTestHost, {
+    attachTo: document.body,
     global: {
       plugins: [
         router,
@@ -56,16 +67,22 @@ describe('PlotCreateForm', () => {
     repositoryRef.current = null;
   });
 
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
   it('requires name and location and does not call the repository', async () => {
     const repository = new MockGardenRepository();
     const createPlot = vi.spyOn(repository, 'createPlot');
     const { wrapper } = await mountForm(repository);
+    const errorNotifications = useErrorNotificationsStore();
 
     await wrapper.find('form').trigger('submit');
 
     expect(wrapper.text()).toContain('Введите название участка');
     expect(wrapper.text()).toContain('Введите локацию участка');
     expect(createPlot).not.toHaveBeenCalled();
+    expect(errorNotifications.currentNotification).toBeNull();
   });
 
   it('rejects values consisting only of whitespace', async () => {
@@ -107,11 +124,13 @@ describe('PlotCreateForm', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/garden');
     const created = store.plots.at(-1);
     expect(created?.name).toBe('Теплица');
     expect(created?.locationLabel).toBe('За домом');
     expect(store.weatherByPlotId[created?.id ?? '']).toBeNull();
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/garden');
+    });
   });
 
   it('returns to /garden on cancel without creating a plot', async () => {
@@ -125,7 +144,9 @@ describe('PlotCreateForm', () => {
     await cancel?.trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/garden');
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/garden');
+    });
     expect(createPlot).not.toHaveBeenCalled();
   });
 
@@ -140,7 +161,15 @@ describe('PlotCreateForm', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Не удалось сохранить участок');
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        'Не удалось сохранить участок. Попробуйте ещё раз.',
+      );
+    });
+    expect(wrapper.find('form').text()).not.toContain(
+      'Не удалось сохранить участок',
+    );
+    expect(wrapper.find('form').find('.v-alert').exists()).toBe(false);
     expect(router.currentRoute.value.path).toBe('/plots/new');
     expect((inputs[0]?.element as HTMLInputElement).value).toBe('Теплица');
     expect((inputs[1]?.element as HTMLInputElement).value).toBe('За домом');

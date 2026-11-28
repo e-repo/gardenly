@@ -5,6 +5,9 @@ import type {
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
+import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
+
+const createPlotErrorKey = 'notifications.errors.createPlot';
 
 export const usePlotsStore = defineStore('plots', () => {
   const profile = ref<UserProfile | null>(null);
@@ -13,7 +16,6 @@ export const usePlotsStore = defineStore('plots', () => {
   const isLoading = ref(false);
   const hasLoadError = ref(false);
   const isCreating = ref(false);
-  const hasCreateError = ref(false);
 
   async function loadGarden(): Promise<void> {
     const repository = useGardenRepository();
@@ -48,17 +50,18 @@ export const usePlotsStore = defineStore('plots', () => {
 
   async function createPlot(input: NewPlotInput): Promise<boolean> {
     const repository = useGardenRepository();
+    const errorNotifications = useErrorNotificationsStore();
     isCreating.value = true;
-    hasCreateError.value = false;
 
     try {
       const created = await repository.createPlot(input);
       plots.value = [...plots.value, created];
       weatherByPlotId.value = { ...weatherByPlotId.value, [created.id]: null };
+      errorNotifications.clearError(createPlotErrorKey);
       return true;
     } catch (error) {
       console.error('Не удалось создать участок', error);
-      hasCreateError.value = true;
+      errorNotifications.showError(createPlotErrorKey);
       return false;
     } finally {
       isCreating.value = false;
@@ -72,7 +75,6 @@ export const usePlotsStore = defineStore('plots', () => {
     isLoading,
     hasLoadError,
     isCreating,
-    hasCreateError,
     loadGarden,
     createPlot,
   };

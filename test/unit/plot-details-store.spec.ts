@@ -5,6 +5,7 @@ import { toRaw } from 'vue';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type { GardenRepository, Plant, PlantsPage } from '~/domain/garden';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
+import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const { repositoryRef } = vi.hoisted(() => ({
   repositoryRef: { current: null as GardenRepository | null },
@@ -56,6 +57,7 @@ describe('plot details store', () => {
     expect(store.isLoading).toBe(false);
     expect(store.plot).toBeNull();
     expect(store.categorySummaries).toEqual([]);
+    expect(useErrorNotificationsStore().currentNotification).toBeNull();
   });
 
   it('loads a plot without plants', async () => {
@@ -89,6 +91,7 @@ describe('plot details store', () => {
       expect(store.categorySummaries).toEqual([]);
       expect(store.cultureById).toEqual({});
       expect(store.weather).toBeNull();
+      expect(useErrorNotificationsStore().currentNotification).toBeNull();
     },
   );
 
@@ -177,6 +180,7 @@ describe('plot details store', () => {
     expect(state?.plants).toEqual([]);
     expect(store.hasLoadError).toBe(false);
     expect(store.plot?.name).toBe('Дача');
+    expect(useErrorNotificationsStore().currentNotification).toBeNull();
   });
 
   it('does not load categories before plot details are loaded', async () => {
@@ -196,9 +200,11 @@ describe('plot details store createPlant', () => {
   it('updates the category count and invalidates its loaded pages', async () => {
     useRepository(new MockGardenRepository());
     const store = usePlotDetailsStore();
+    const errorNotifications = useErrorNotificationsStore();
     await store.loadPlotDetails('dacha');
     await store.loadCategory('fruit-berry');
     expect(store.categoryPlants['fruit-berry']?.loaded).toBe(true);
+    errorNotifications.showError('notifications.errors.createPlot');
 
     const created = await store.createPlant({
       plotId: 'dacha',
@@ -215,7 +221,10 @@ describe('plot details store createPlant', () => {
     ).toBe(33);
     expect(store.categoryPlants['fruit-berry']).toBeUndefined();
     expect(store.isCreating).toBe(false);
-    expect(store.hasCreateError).toBe(false);
+    expect(store).not.toHaveProperty('hasCreateError');
+    expect(errorNotifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.createPlot',
+    );
   });
 
   it('adds a summary when the first plant category appears', async () => {
@@ -234,31 +243,46 @@ describe('plot details store createPlant', () => {
     expect(store.categorySummaries).toEqual([{ category: 'flower', count: 1 }]);
   });
 
-  it('keeps the screen state when creation fails', async () => {
-    useRepository(
-      repositoryWith({
-        createPlant: () => Promise.reject(new Error('fail')),
-      }),
-    );
+  it('keeps the screen state on failure and clears its error after a successful retry', async () => {
+    const repository = new MockGardenRepository();
+    const createPlant = repository.createPlant.bind(repository);
+    repository.createPlant = () => Promise.reject(new Error('fail'));
+    useRepository(repository);
     const store = usePlotDetailsStore();
+    const errorNotifications = useErrorNotificationsStore();
     await store.loadPlotDetails('dacha');
     await store.loadCategory('fruit-berry');
     const summaries = structuredClone(toRaw(store.categorySummaries));
     const categoryPlants = structuredClone(toRaw(store.categoryPlants));
-
-    const created = await store.createPlant({
+    const input = {
       plotId: 'dacha',
       cultureId: 'apple',
       variety: 'Антоновка',
       plantedYear: 2020,
-    });
+    };
+
+    const created = await store.createPlant(input);
 
     expect(created).toBe(false);
-    expect(store.hasCreateError).toBe(true);
     expect(store.isCreating).toBe(false);
     expect(store.plot?.name).toBe('Дача');
     expect(store.categorySummaries).toEqual(summaries);
     expect(store.categoryPlants).toEqual(categoryPlants);
+    expect(errorNotifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.createPlant',
+    );
+
+    repository.createPlant = createPlant;
+    const retried = await store.createPlant(input);
+
+    expect(retried).toBe(true);
+    expect(errorNotifications.currentNotification).toBeNull();
+    expect(
+      store.categorySummaries.find(
+        (summary) => summary.category === 'fruit-berry',
+      )?.count,
+    ).toBe(33);
+    expect(store.categoryPlants['fruit-berry']).toBeUndefined();
   });
 
   it('blocks a repeated submit while creation is pending', async () => {

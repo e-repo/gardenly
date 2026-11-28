@@ -51,15 +51,6 @@ async function cancel() {
       class="mb-2"
     />
 
-    <v-alert
-      v-if="store.hasCreateError"
-      type="error"
-      variant="tonal"
-      class="mb-4"
-    >
-      {{ $t('pages.newPlot.saveError') }}
-    </v-alert>
-
     <v-btn
       type="submit"
       block

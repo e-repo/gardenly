@@ -12,6 +12,8 @@ import type { GardenRepository } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
 import PlantCreateForm from '~/modules/plots/plant-create/components/PlantCreateForm.vue';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
+import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
+import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const { repositoryRef } = vi.hoisted(() => ({
   repositoryRef: { current: null as GardenRepository | null },
@@ -28,9 +30,10 @@ vi.stubGlobal('visualViewport', {
 });
 
 const FormTestHost = defineComponent({
-  components: { PlantCreateForm, VApp },
+  components: { AppErrorNotification, PlantCreateForm, VApp },
   props: { plotId: { type: String, required: true } },
-  template: '<v-app><PlantCreateForm :plot-id="plotId" /></v-app>',
+  template:
+    '<v-app><PlantCreateForm :plot-id="plotId" /><AppErrorNotification /></v-app>',
 });
 
 async function mountForm(repository: GardenRepository, plotId = 'dacha') {
@@ -102,6 +105,7 @@ describe('PlantCreateForm', () => {
     const repository = new MockGardenRepository();
     const createPlant = vi.spyOn(repository, 'createPlant');
     const { wrapper } = await mountForm(repository);
+    const errorNotifications = useErrorNotificationsStore();
 
     await wrapper.find('form').trigger('submit');
 
@@ -109,6 +113,7 @@ describe('PlantCreateForm', () => {
     expect(wrapper.text()).toContain('Выберите сорт');
     expect(wrapper.text()).toContain('Введите год посадки');
     expect(createPlant).not.toHaveBeenCalled();
+    expect(errorNotifications.currentNotification).toBeNull();
   });
 
   it('filters the culture catalog by search text', async () => {
@@ -257,7 +262,15 @@ describe('PlantCreateForm', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Не удалось сохранить посадку');
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        'Не удалось сохранить посадку. Попробуйте ещё раз.',
+      );
+    });
+    expect(wrapper.find('form').text()).not.toContain(
+      'Не удалось сохранить посадку',
+    );
+    expect(wrapper.find('form').find('.v-alert').exists()).toBe(false);
     expect(router.currentRoute.value.path).toBe('/plots/dacha/plants/new');
     expect((customName?.find('input').element as HTMLInputElement).value).toBe(
       'Любимая яблоня',
@@ -265,6 +278,25 @@ describe('PlantCreateForm', () => {
     expect(wrapper.findComponent(VAutocomplete).props('modelValue')).toBe(
       'apple',
     );
+  });
+
+  it('keeps a form data loading error local to the page', async () => {
+    const repository = new MockGardenRepository();
+    const getCultures = repository.getCultures.bind(repository);
+    let cultureRequests = 0;
+    repository.getCultures = () => {
+      cultureRequests += 1;
+      return cultureRequests === 1
+        ? getCultures()
+        : Promise.reject(new Error('fail'));
+    };
+    const { wrapper } = await mountForm(repository);
+
+    expect(wrapper.text()).toContain(
+      'Не удалось загрузить данные для новой посадки',
+    );
+    expect(wrapper.find('form').exists()).toBe(false);
+    expect(useErrorNotificationsStore().currentNotification).toBeNull();
   });
 
   it('shows not found instead of the form for an unknown plot', async () => {
@@ -275,6 +307,7 @@ describe('PlantCreateForm', () => {
 
     expect(wrapper.text()).toContain('Участок не найден');
     expect(wrapper.find('form').exists()).toBe(false);
+    expect(useErrorNotificationsStore().currentNotification).toBeNull();
   });
 
   it('does not use emoji or unsupported controls', async () => {

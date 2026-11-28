@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type { GardenRepository } from '~/domain/garden';
 import { usePlotsStore } from '~/modules/plots/garden/store';
+import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const { repositoryRef } = vi.hoisted(() => ({
   repositoryRef: { current: null as GardenRepository | null },
@@ -77,6 +78,7 @@ describe('plots store', () => {
       expect(store.profile).toBeNull();
       expect(store.plots).toEqual([]);
       expect(store.weatherByPlotId).toEqual({});
+      expect(useErrorNotificationsStore().currentNotification).toBeNull();
     },
   );
 
@@ -97,7 +99,9 @@ describe('plots store', () => {
   it('appends a created plot with unavailable weather', async () => {
     useRepository(new MockGardenRepository());
     const store = usePlotsStore();
+    const errorNotifications = useErrorNotificationsStore();
     await store.loadGarden();
+    errorNotifications.showError('notifications.errors.createPlant');
 
     const created = await store.createPlot({
       name: 'Теплица',
@@ -112,27 +116,42 @@ describe('plots store', () => {
     ]);
     expect(store.weatherByPlotId[store.plots[2]?.id ?? '']).toBeNull();
     expect(store.isCreating).toBe(false);
-    expect(store.hasCreateError).toBe(false);
+    expect(store).not.toHaveProperty('hasCreateError');
+    expect(errorNotifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.createPlant',
+    );
   });
 
-  it('keeps the current state when creation fails', async () => {
-    useRepository(
-      repositoryWith({
-        createPlot: () => Promise.reject(new Error('fail')),
-      }),
-    );
+  it('keeps the current state on failure and clears its error after a successful retry', async () => {
+    const repository = new MockGardenRepository();
+    const createPlot = repository.createPlot.bind(repository);
+    repository.createPlot = () => Promise.reject(new Error('fail'));
+    useRepository(repository);
     const store = usePlotsStore();
+    const errorNotifications = useErrorNotificationsStore();
     await store.loadGarden();
 
     const created = await store.createPlot({ name: ' ', locationLabel: ' ' });
 
     expect(created).toBe(false);
-    expect(store.hasCreateError).toBe(true);
     expect(store.isCreating).toBe(false);
     expect(store.plots.map((plot) => plot.id)).toEqual(['dacha', 'home']);
     expect(store.weatherByPlotId['dacha']).toEqual({
       temperature: 18,
       condition: 'partly-cloudy',
     });
+    expect(errorNotifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.createPlot',
+    );
+
+    repository.createPlot = createPlot;
+    const retried = await store.createPlot({
+      name: 'Теплица',
+      locationLabel: 'За домом',
+    });
+
+    expect(retried).toBe(true);
+    expect(errorNotifications.currentNotification).toBeNull();
+    expect(store.plots.map((plot) => plot.name)).toContain('Теплица');
   });
 });

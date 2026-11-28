@@ -8,6 +8,9 @@ import type {
   Plot,
   WeatherForecast,
 } from '~/domain/garden';
+import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
+
+const createPlantErrorKey = 'notifications.errors.createPlant';
 
 export interface CategoryPlantsState {
   plants: Plant[];
@@ -29,7 +32,6 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
   >({});
   const loadedPlotId = ref<string | null>(null);
   const isCreating = ref(false);
-  const hasCreateError = ref(false);
 
   const isNotFound = computed(
     () =>
@@ -152,8 +154,8 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     }
 
     const repository = useGardenRepository();
+    const errorNotifications = useErrorNotificationsStore();
     isCreating.value = true;
-    hasCreateError.value = false;
 
     try {
       const culture =
@@ -183,10 +185,11 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
           ([category]) => category !== culture.category,
         ),
       );
+      errorNotifications.clearError(createPlantErrorKey);
       return true;
     } catch (error) {
       console.error('Не удалось создать посадку', error);
-      hasCreateError.value = true;
+      errorNotifications.showError(createPlantErrorKey);
       return false;
     } finally {
       isCreating.value = false;
@@ -203,7 +206,6 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     isNotFound,
     categoryPlants,
     isCreating,
-    hasCreateError,
     loadPlotDetails,
     loadCategory,
     loadMorePlants,

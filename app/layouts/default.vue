@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppBottomNavigation from '~/shared/components/AppBottomNavigation.vue';
+import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
 </script>
 
 <template>
@@ -10,5 +11,6 @@ import AppBottomNavigation from '~/shared/components/AppBottomNavigation.vue';
       </v-container>
     </v-main>
     <AppBottomNavigation />
+    <AppErrorNotification />
   </v-app>
 </template>
