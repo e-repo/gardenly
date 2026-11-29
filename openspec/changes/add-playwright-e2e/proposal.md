@@ -25,4 +25,4 @@
 
 ## Impact
 
-Затрагиваются `package.json`, `package-lock.json`, `.gitignore`, новый `playwright.config.ts` и smoke-тест в `test/e2e/`. Добавляется только dev-зависимость; runtime-зависимости, API и поведение приложения не меняются.
+Затрагиваются `package.json`, `package-lock.json`, `.gitignore`, `tsconfig.json`, новый `playwright.config.ts` и smoke-тест в `test/e2e/`. Добавляется только dev-зависимость; runtime-зависимости, API и поведение приложения не меняются.

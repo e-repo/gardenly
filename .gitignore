@@ -10,6 +10,8 @@ dist/
 # Tests and cache
 coverage/
 .cache/
+test-results/
+playwright-report/
 
 # Local environment
 .env
