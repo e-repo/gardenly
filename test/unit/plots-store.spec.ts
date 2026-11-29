@@ -2,7 +2,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
-import type { GardenRepository } from '~/domain/garden';
+import type { GardenRepository, PlotLocation } from '~/domain/garden';
 import { usePlotsStore } from '~/modules/plots/garden/store';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
@@ -11,6 +11,20 @@ const { repositoryRef } = vi.hoisted(() => ({
 }));
 
 mockNuxtImport('useGardenRepository', () => () => repositoryRef.current);
+
+const plotLocation: PlotLocation = {
+  geonameId: 100001,
+  name: 'Александровка',
+  country: 'Россия',
+  countryCode: 'RU',
+  administrativePath: [
+    { name: 'Воронежская область', level: 1, kind: 'region' },
+    { name: 'Новоусманский район', level: 2, kind: 'district' },
+  ],
+  latitude: 51.62,
+  longitude: 39.55,
+  timezone: 'Europe/Moscow',
+};
 
 function useRepository(repository: GardenRepository) {
   repositoryRef.current = repository;
@@ -105,7 +119,7 @@ describe('plots store', () => {
 
     const created = await store.createPlot({
       name: 'Теплица',
-      locationLabel: 'За домом',
+      location: plotLocation,
     });
 
     expect(created).toBe(true);
@@ -131,7 +145,10 @@ describe('plots store', () => {
     const errorNotifications = useErrorNotificationsStore();
     await store.loadGarden();
 
-    const created = await store.createPlot({ name: ' ', locationLabel: ' ' });
+    const created = await store.createPlot({
+      name: ' ',
+      location: plotLocation,
+    });
 
     expect(created).toBe(false);
     expect(store.isCreating).toBe(false);
@@ -147,7 +164,7 @@ describe('plots store', () => {
     repository.createPlot = createPlot;
     const retried = await store.createPlot({
       name: 'Теплица',
-      locationLabel: 'За домом',
+      location: plotLocation,
     });
 
     expect(retried).toBe(true);

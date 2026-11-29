@@ -2,11 +2,51 @@
   {
     "id": "dacha",
     "name": "Дача",
-    "locationLabel": "Новая Усмань"
+    "location": {
+      "geonameId": 862001,
+      "name": "Новая Усмань",
+      "country": "Россия",
+      "countryCode": "RU",
+      "administrativePath": [
+        {
+          "name": "Воронежская область",
+          "level": 1,
+          "kind": "region"
+        },
+        {
+          "name": "Новоусманский район",
+          "level": 2,
+          "kind": "district"
+        }
+      ],
+      "latitude": 51.6418,
+      "longitude": 39.4086,
+      "timezone": "Europe/Moscow"
+    }
   },
   {
     "id": "home",
     "name": "Дом",
-    "locationLabel": "Воронеж, Железнодорожный район"
+    "location": {
+      "geonameId": 472045,
+      "name": "Воронеж",
+      "country": "Россия",
+      "countryCode": "RU",
+      "administrativePath": [
+        {
+          "name": "Воронежская область",
+          "level": 1,
+          "kind": "region"
+        },
+        {
+          "name": "Железнодорожный район",
+          "level": 2,
+          "kind": "district"
+        }
+      ],
+      "latitude": 51.672,
+      "longitude": 39.1843,
+      "timezone": "Europe/Moscow"
+    }
   }
 ]

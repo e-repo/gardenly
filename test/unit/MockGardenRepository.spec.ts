@@ -1,10 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import type { CultureCategory, NewPlantInput } from '~/domain/garden';
+import type {
+  CultureCategory,
+  NewPlantInput,
+  NewPlotInput,
+  PlotLocation,
+} from '~/domain/garden';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 
 function createRepository() {
   return new MockGardenRepository();
 }
+
+const dachaLocation: PlotLocation = {
+  geonameId: 862001,
+  name: 'Новая Усмань',
+  country: 'Россия',
+  countryCode: 'RU',
+  administrativePath: [
+    { name: 'Воронежская область', level: 1, kind: 'region' },
+    { name: 'Новоусманский район', level: 2, kind: 'district' },
+  ],
+  latitude: 51.6418,
+  longitude: 39.4086,
+  timezone: 'Europe/Moscow',
+};
+
+const homeLocation: PlotLocation = {
+  geonameId: 472045,
+  name: 'Воронеж',
+  country: 'Россия',
+  countryCode: 'RU',
+  administrativePath: [
+    { name: 'Воронежская область', level: 1, kind: 'region' },
+    { name: 'Железнодорожный район', level: 2, kind: 'district' },
+  ],
+  latitude: 51.672,
+  longitude: 39.1843,
+  timezone: 'Europe/Moscow',
+};
 
 describe('MockGardenRepository', () => {
   it('returns the initial garden across all categories', async () => {
@@ -110,7 +143,10 @@ describe('MockGardenRepository', () => {
     const careEvents = await repository.getCareEvents('dacha');
 
     plots.forEach((item) => {
-      item.locationLabel = 'изменено';
+      item.location.name = 'изменено';
+      item.location.administrativePath.forEach((area) => {
+        area.name = 'изменено';
+      });
     });
     if (plot) {
       plot.name = 'изменено';
@@ -135,8 +171,11 @@ describe('MockGardenRepository', () => {
     });
 
     expect(
-      (await repository.getPlots()).map((item) => item.locationLabel),
-    ).toEqual(['Новая Усмань', 'Воронеж, Железнодорожный район']);
+      (await repository.getPlots()).map((item) => item.location.name),
+    ).toEqual(['Новая Усмань', 'Воронеж']);
+    expect(
+      (await repository.getPlot('dacha'))?.location.administrativePath[0]?.name,
+    ).toBe('Воронежская область');
     expect((await repository.getPlot('dacha'))?.name).toBe('Дача');
     expect((await repository.getPlant('apple-antonovka'))?.locationNote).toBe(
       'у забора',
@@ -164,19 +203,19 @@ describe('MockGardenRepository', () => {
     ).toBe(false);
   });
 
-  it('returns plots with distinct locations', async () => {
+  it('returns plots with distinct structured locations', async () => {
     const repository = createRepository();
 
     await expect(repository.getPlots()).resolves.toEqual([
       {
         id: 'dacha',
         name: 'Дача',
-        locationLabel: 'Новая Усмань',
+        location: dachaLocation,
       },
       {
         id: 'home',
         name: 'Дом',
-        locationLabel: 'Воронеж, Железнодорожный район',
+        location: homeLocation,
       },
     ]);
   });
@@ -187,7 +226,7 @@ describe('MockGardenRepository', () => {
     await expect(repository.getPlot('dacha')).resolves.toEqual({
       id: 'dacha',
       name: 'Дача',
-      locationLabel: 'Новая Усмань',
+      location: dachaLocation,
     });
     await expect(repository.getPlot('missing-plot')).resolves.toBeNull();
   });
@@ -197,13 +236,13 @@ describe('MockGardenRepository', () => {
 
     const created = await repository.createPlot({
       name: 'Теплица',
-      locationLabel: 'За домом',
+      location: dachaLocation,
     });
 
     await expect(repository.getPlot(created.id)).resolves.toEqual({
       id: created.id,
       name: 'Теплица',
-      locationLabel: 'За домом',
+      location: dachaLocation,
     });
   });
 
@@ -366,18 +405,18 @@ describe('MockGardenRepository', () => {
     });
   });
 
-  it('creates a plot with normalized values and appends it last', async () => {
+  it('creates a plot with a normalized name and appends it last', async () => {
     const repository = createRepository();
 
     const created = await repository.createPlot({
       name: '  Теплица  ',
-      locationLabel: ' Новая Усмань, за домом ',
+      location: dachaLocation,
     });
 
     expect(created).toEqual({
       id: 'plot-1',
       name: 'Теплица',
-      locationLabel: 'Новая Усмань, за домом',
+      location: dachaLocation,
     });
     expect((await repository.getPlots()).map((plot) => plot.id)).toEqual([
       'dacha',
@@ -386,16 +425,28 @@ describe('MockGardenRepository', () => {
     ]);
   });
 
+  it('accepts an empty administrative path', async () => {
+    const repository = createRepository();
+    const location = { ...dachaLocation, administrativePath: [] };
+
+    const created = await repository.createPlot({
+      name: 'Теплица',
+      location,
+    });
+
+    expect(created.location.administrativePath).toEqual([]);
+  });
+
   it('assigns unique ids to repeatedly created plots', async () => {
     const repository = createRepository();
 
     const first = await repository.createPlot({
       name: 'Теплица',
-      locationLabel: 'За домом',
+      location: dachaLocation,
     });
     const second = await repository.createPlot({
       name: 'Балкон',
-      locationLabel: 'Квартира',
+      location: homeLocation,
     });
 
     expect(first.id).not.toBe(second.id);
@@ -408,14 +459,67 @@ describe('MockGardenRepository', () => {
   });
 
   it.each([
-    { name: '', locationLabel: 'За домом' },
-    { name: '   ', locationLabel: 'За домом' },
-    { name: 'Теплица', locationLabel: '' },
-    { name: 'Теплица', locationLabel: '  ' },
+    { name: '', location: dachaLocation },
+    { name: '   ', location: dachaLocation },
+    { name: 'Теплица', location: undefined },
+    { name: 'Теплица', location: null },
+    {
+      name: 'Теплица',
+      location: { ...dachaLocation, geonameId: undefined },
+    },
+    { name: 'Теплица', location: { ...dachaLocation, name: ' ' } },
+    { name: 'Теплица', location: { ...dachaLocation, country: '' } },
+    {
+      name: 'Теплица',
+      location: { ...dachaLocation, countryCode: undefined },
+    },
+    {
+      name: 'Теплица',
+      location: { ...dachaLocation, administrativePath: undefined },
+    },
+    {
+      name: 'Теплица',
+      location: { ...dachaLocation, latitude: Number.NaN },
+    },
+    {
+      name: 'Теплица',
+      location: { ...dachaLocation, longitude: undefined },
+    },
+    { name: 'Теплица', location: { ...dachaLocation, timezone: '' } },
   ])(
-    'rejects empty values without changing the plot list: %j',
+    'rejects missing or incomplete values without changing the plot list: %j',
     async (input) => {
       const repository = createRepository();
+
+      await expect(
+        repository.createPlot(input as NewPlotInput),
+      ).rejects.toThrow();
+      expect((await repository.getPlots()).map((plot) => plot.id)).toEqual([
+        'dacha',
+        'home',
+      ]);
+    },
+  );
+
+  it.each([
+    { administrativePath: [{ name: ' ', level: 1, kind: 'region' }] },
+    { administrativePath: [{ name: 'Регион', level: 0, kind: 'region' }] },
+    { administrativePath: [{ name: 'Регион', level: 1.5, kind: 'region' }] },
+    { administrativePath: [{ name: 'Регион', level: 1, kind: 'unknown' }] },
+    {
+      administrativePath: [
+        { name: 'Район', level: 2, kind: 'district' },
+        { name: 'Регион', level: 1, kind: 'region' },
+      ],
+    },
+  ])(
+    'rejects an invalid administrative path without changing plots: %j',
+    async ({ administrativePath }) => {
+      const repository = createRepository();
+      const input = {
+        name: 'Теплица',
+        location: { ...dachaLocation, administrativePath },
+      } as unknown as NewPlotInput;
 
       await expect(repository.createPlot(input)).rejects.toThrow();
       expect((await repository.getPlots()).map((plot) => plot.id)).toEqual([
@@ -430,25 +534,33 @@ describe('MockGardenRepository', () => {
 
     const created = await repository.createPlot({
       name: 'Теплица',
-      locationLabel: 'За домом',
+      location: dachaLocation,
     });
 
     await expect(repository.getCurrentWeather(created.id)).resolves.toBeNull();
   });
 
-  it('returns an independent snapshot of a created plot', async () => {
+  it('returns an independent deep snapshot of a created plot', async () => {
     const repository = createRepository();
+    const location = structuredClone(dachaLocation);
 
     const created = await repository.createPlot({
       name: 'Теплица',
-      locationLabel: 'За домом',
+      location,
+    });
+    location.administrativePath.forEach((area) => {
+      area.name = 'изменено в источнике';
     });
     created.name = 'изменено';
+    created.location.administrativePath.forEach((area) => {
+      area.name = 'изменено в результате';
+    });
 
     const stored = (await repository.getPlots()).find(
       (plot) => plot.id === created.id,
     );
     expect(stored?.name).toBe('Теплица');
+    expect(stored?.location).toEqual(dachaLocation);
   });
 });
 

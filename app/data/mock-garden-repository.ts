@@ -5,6 +5,7 @@ import type {
   GardenRepository,
   NewPlantInput,
   NewPlotInput,
+  PlotLocation,
   Plant,
   PlantCategorySummary,
   PlantsPage,
@@ -35,8 +36,51 @@ const cultureNameById = new Map(
 
 const DEFAULT_PLANTS_PAGE_SIZE = 10;
 
+function isValidPlotLocation(location: unknown): location is PlotLocation {
+  if (!location || typeof location !== 'object') {
+    return false;
+  }
+
+  const candidate = location as Partial<PlotLocation>;
+  if (
+    typeof candidate.geonameId !== 'number' ||
+    !Number.isInteger(candidate.geonameId) ||
+    candidate.geonameId <= 0 ||
+    typeof candidate.name !== 'string' ||
+    !candidate.name.trim() ||
+    typeof candidate.country !== 'string' ||
+    !candidate.country.trim() ||
+    typeof candidate.countryCode !== 'string' ||
+    !candidate.countryCode.trim() ||
+    typeof candidate.latitude !== 'number' ||
+    !Number.isFinite(candidate.latitude) ||
+    typeof candidate.longitude !== 'number' ||
+    !Number.isFinite(candidate.longitude) ||
+    typeof candidate.timezone !== 'string' ||
+    !candidate.timezone.trim() ||
+    !Array.isArray(candidate.administrativePath)
+  ) {
+    return false;
+  }
+
+  const administrativePath = candidate.administrativePath;
+  return administrativePath.every((area, index) => {
+    const previousArea = administrativePath[index - 1];
+
+    return (
+      typeof area.name === 'string' &&
+      Boolean(area.name.trim()) &&
+      Number.isInteger(area.level) &&
+      area.level > 0 &&
+      ['region', 'district', 'other', null].includes(area.kind) &&
+      (index === 0 ||
+        (previousArea !== undefined && area.level > previousArea.level))
+    );
+  });
+}
+
 export class MockGardenRepository implements GardenRepository {
-  private readonly plots: Plot[] = structuredClone(plotsData);
+  private readonly plots: Plot[] = structuredClone(plotsData as Plot[]);
   private readonly plants: Plant[] = structuredClone(plantsData);
   private plotCounter = 0;
   private plantCounter = 0;
@@ -57,9 +101,9 @@ export class MockGardenRepository implements GardenRepository {
 
   createPlot(input: NewPlotInput): Promise<Plot> {
     const name = input.name.trim();
-    const locationLabel = input.locationLabel.trim();
+    const location = (input as Partial<NewPlotInput>).location;
 
-    if (!name || !locationLabel) {
+    if (!name || !isValidPlotLocation(location)) {
       return Promise.reject(
         new Error('Название и локация участка обязательны'),
       );
@@ -69,7 +113,7 @@ export class MockGardenRepository implements GardenRepository {
     const plot: Plot = {
       id: `plot-${String(this.plotCounter)}`,
       name,
-      locationLabel,
+      location: structuredClone(location),
     };
     this.plots.push(plot);
 

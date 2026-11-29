@@ -1,12 +1,29 @@
+export interface AdministrativeArea {
+  name: string;
+  level: number;
+  kind: 'region' | 'district' | 'other' | null;
+}
+
+export interface PlotLocation {
+  geonameId: number;
+  name: string;
+  country: string;
+  countryCode: string;
+  administrativePath: AdministrativeArea[];
+  latitude: number;
+  longitude: number;
+  timezone: string;
+}
+
 export interface Plot {
   id: string;
   name: string;
-  locationLabel: string;
+  location: PlotLocation;
 }
 
 export interface NewPlotInput {
   name: string;
-  locationLabel: string;
+  location: PlotLocation;
 }
 
 export interface UserProfile {
