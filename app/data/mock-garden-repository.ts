@@ -12,6 +12,7 @@ import type {
   PlantsPage,
   PlantsPageRequest,
   Plot,
+  UpdatePlotInput,
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
@@ -186,24 +187,48 @@ export class MockGardenRepository implements GardenRepository {
   }
 
   createPlot(input: NewPlotInput): Promise<Plot> {
-    const name = input.name.trim();
-    const location = (input as Partial<NewPlotInput>).location;
-
-    if (!name || !isValidPlotLocation(location)) {
-      return Promise.reject(
-        new Error('Название и локация участка обязательны'),
-      );
+    const validationError = this.getPlotInputError(input);
+    if (validationError) {
+      return Promise.reject(validationError);
     }
 
     this.plotCounter += 1;
     const plot: Plot = {
       id: `plot-${String(this.plotCounter)}`,
-      name,
-      location: structuredClone(location),
+      name: input.name.trim(),
+      location: structuredClone(input.location),
     };
     this.plots.push(plot);
 
     return Promise.resolve(structuredClone(plot));
+  }
+
+  updatePlot(id: string, input: UpdatePlotInput): Promise<Plot> {
+    const index = this.plots.findIndex((plot) => plot.id === id);
+    if (index === -1) {
+      return Promise.reject(new Error('Участок не найден'));
+    }
+    const validationError = this.getPlotInputError(input);
+    if (validationError) {
+      return Promise.reject(validationError);
+    }
+
+    const plot: Plot = {
+      id,
+      name: input.name.trim(),
+      location: structuredClone(input.location),
+    };
+    this.plots[index] = plot;
+    return Promise.resolve(structuredClone(plot));
+  }
+
+  private getPlotInputError(
+    input: NewPlotInput | UpdatePlotInput,
+  ): Error | null {
+    if (!isNonEmptyString(input.name) || !isValidPlotLocation(input.location)) {
+      return new Error('Название и локация участка обязательны');
+    }
+    return null;
   }
 
   getPlant(id: string): Promise<Plant | null> {

@@ -1,6 +1,7 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toRaw } from 'vue';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type { GardenRepository, PlotLocation } from '~/domain/garden';
 import { usePlotsStore } from '~/modules/plots/garden/store';
@@ -170,5 +171,103 @@ describe('plots store', () => {
     expect(retried).toBe(true);
     expect(errorNotifications.currentNotification).toBeNull();
     expect(store.plots.map((plot) => plot.name)).toContain('Теплица');
+  });
+});
+
+describe('plots store updatePlot', () => {
+  it('replaces the same card in place and keeps weather and unrelated notifications', async () => {
+    useRepository(new MockGardenRepository());
+    const store = usePlotsStore();
+    await store.loadGarden();
+    const weather = structuredClone(toRaw(store.weatherByPlotId));
+    const notifications = useErrorNotificationsStore();
+    notifications.showError('notifications.errors.createPlant');
+
+    expect(
+      await store.updatePlot('dacha', {
+        name: '  Сад  ',
+        location: plotLocation,
+      }),
+    ).toBe(true);
+    expect(store.plots.map((plot) => plot.id)).toEqual(['dacha', 'home']);
+    expect(store.plots[0]).toEqual({
+      id: 'dacha',
+      name: 'Сад',
+      location: plotLocation,
+    });
+    expect(store.weatherByPlotId).toEqual(weather);
+    expect(store.isUpdating).toBe(false);
+    expect(notifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.createPlant',
+    );
+  });
+
+  it('supports direct entry without inventing a partial overview', async () => {
+    useRepository(new MockGardenRepository());
+    const store = usePlotsStore();
+    expect(
+      await store.updatePlot('home', {
+        name: 'Балкон',
+        location: plotLocation,
+      }),
+    ).toBe(true);
+    expect(store.plots).toEqual([]);
+    expect(store.weatherByPlotId).toEqual({});
+    await store.loadGarden();
+    expect(store.plots[1]?.name).toBe('Балкон');
+  });
+
+  it('keeps data on failure, reports a common error and clears it after retry', async () => {
+    const repository = new MockGardenRepository();
+    const updatePlot = repository.updatePlot.bind(repository);
+    repository.updatePlot = () => Promise.reject(new Error('failure'));
+    useRepository(repository);
+    const store = usePlotsStore();
+    const notifications = useErrorNotificationsStore();
+    await store.loadGarden();
+    const before = JSON.stringify({
+      plots: store.plots,
+      weather: store.weatherByPlotId,
+    });
+    const input = { name: 'Сад', location: plotLocation };
+
+    expect(await store.updatePlot('dacha', input)).toBe(false);
+    expect(store.isUpdating).toBe(false);
+    expect(
+      JSON.stringify({ plots: store.plots, weather: store.weatherByPlotId }),
+    ).toBe(before);
+    expect(notifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.updatePlot',
+    );
+    expect(store).not.toHaveProperty('hasUpdateError');
+
+    repository.updatePlot = updatePlot;
+    expect(await store.updatePlot('dacha', input)).toBe(true);
+    expect(notifications.currentNotification).toBeNull();
+  });
+
+  it('blocks a repeated update until the pending one finishes', async () => {
+    const repository = new MockGardenRepository();
+    const updatePlot = repository.updatePlot.bind(repository);
+    let finish = () => {};
+    const pending = vi.fn(
+      (id: string, input: Parameters<typeof updatePlot>[1]) =>
+        new Promise<Awaited<ReturnType<typeof updatePlot>>>((resolve) => {
+          finish = () => {
+            resolve(updatePlot(id, input));
+          };
+        }),
+    );
+    repository.updatePlot = pending;
+    useRepository(repository);
+    const store = usePlotsStore();
+    const input = { name: 'Сад', location: plotLocation };
+    const first = store.updatePlot('dacha', input);
+    expect(store.isUpdating).toBe(true);
+    expect(await store.updatePlot('dacha', input)).toBe(false);
+    expect(pending).toHaveBeenCalledTimes(1);
+    finish();
+    expect(await first).toBe(true);
+    expect(store.isUpdating).toBe(false);
   });
 });

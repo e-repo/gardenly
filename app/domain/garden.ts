@@ -26,6 +26,11 @@ export interface NewPlotInput {
   location: PlotLocation;
 }
 
+export interface UpdatePlotInput {
+  name: string;
+  location: PlotLocation;
+}
+
 export interface UserProfile {
   id: string;
   displayName: string;
@@ -112,6 +117,7 @@ export interface GardenRepository {
   getPlots(): Promise<Plot[]>;
   getPlot(id: string): Promise<Plot | null>;
   createPlot(input: NewPlotInput): Promise<Plot>;
+  updatePlot(id: string, input: UpdatePlotInput): Promise<Plot>;
   getPlant(id: string): Promise<Plant | null>;
   createPlant(input: NewPlantInput): Promise<Plant>;
   getPlantCategorySummaries(plotId: string): Promise<PlantCategorySummary[]>;

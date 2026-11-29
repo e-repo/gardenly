@@ -99,9 +99,20 @@ async function onLoadMore(
         color="blue-grey-darken-2"
         :aria-label="$t('pages.plotDetails.back')"
       />
-      <h1 class="text-h5 font-weight-medium text-blue-grey-darken-4 mb-0">
+      <h1
+        class="plot-details-title text-h5 font-weight-medium text-blue-grey-darken-4 mb-0 flex-grow-1"
+      >
         {{ store.plot.name }}
       </h1>
+      <v-btn
+        icon="mdi-pencil-outline"
+        :to="`/plots/${store.plot.id}/edit`"
+        variant="text"
+        color="blue-grey-darken-2"
+        :aria-label="$t('pages.editPlot.title')"
+        :min-width="44"
+        :min-height="44"
+      />
     </div>
 
     <p class="plot-details-location text-body-2 text-blue-grey-darken-2 mb-2">
@@ -207,7 +218,9 @@ async function onLoadMore(
   border-color: rgb(var(--v-theme-teal-lighten-3));
 }
 
+.plot-details-title,
 .plot-details-location {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 </style>

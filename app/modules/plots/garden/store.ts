@@ -2,12 +2,14 @@ import { defineStore } from 'pinia';
 import type {
   NewPlotInput,
   Plot,
+  UpdatePlotInput,
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const createPlotErrorKey = 'notifications.errors.createPlot';
+const updatePlotErrorKey = 'notifications.errors.updatePlot';
 
 export const usePlotsStore = defineStore('plots', () => {
   const profile = ref<UserProfile | null>(null);
@@ -16,6 +18,7 @@ export const usePlotsStore = defineStore('plots', () => {
   const isLoading = ref(false);
   const hasLoadError = ref(false);
   const isCreating = ref(false);
+  const isUpdating = shallowRef(false);
 
   async function loadGarden(): Promise<void> {
     const repository = useGardenRepository();
@@ -68,6 +71,33 @@ export const usePlotsStore = defineStore('plots', () => {
     }
   }
 
+  async function updatePlot(
+    id: string,
+    input: UpdatePlotInput,
+  ): Promise<boolean> {
+    if (isUpdating.value) {
+      return false;
+    }
+    const repository = useGardenRepository();
+    const errorNotifications = useErrorNotificationsStore();
+    isUpdating.value = true;
+
+    try {
+      const updated = await repository.updatePlot(id, input);
+      plots.value = plots.value.map((plot) =>
+        plot.id === id ? updated : plot,
+      );
+      errorNotifications.clearError(updatePlotErrorKey);
+      return true;
+    } catch (error) {
+      console.error('Не удалось обновить участок', error);
+      errorNotifications.showError(updatePlotErrorKey);
+      return false;
+    } finally {
+      isUpdating.value = false;
+    }
+  }
+
   return {
     profile,
     plots,
@@ -75,7 +105,9 @@ export const usePlotsStore = defineStore('plots', () => {
     isLoading,
     hasLoadError,
     isCreating,
+    isUpdating,
     loadGarden,
     createPlot,
+    updatePlot,
   };
 });

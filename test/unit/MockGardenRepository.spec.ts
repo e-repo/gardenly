@@ -4,6 +4,7 @@ import type {
   NewPlantInput,
   NewPlotInput,
   PlotLocation,
+  UpdatePlotInput,
 } from '~/domain/garden';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 
@@ -491,9 +492,14 @@ describe('MockGardenRepository', () => {
     async (input) => {
       const repository = createRepository();
 
+      const before = await repository.getPlots();
       await expect(
         repository.createPlot(input as NewPlotInput),
       ).rejects.toThrow();
+      await expect(
+        repository.updatePlot('dacha', input as UpdatePlotInput),
+      ).rejects.toThrow();
+      expect(await repository.getPlots()).toEqual(before);
       expect((await repository.getPlots()).map((plot) => plot.id)).toEqual([
         'dacha',
         'home',
@@ -521,7 +527,10 @@ describe('MockGardenRepository', () => {
         location: { ...dachaLocation, administrativePath },
       } as unknown as NewPlotInput;
 
+      const before = await repository.getPlots();
       await expect(repository.createPlot(input)).rejects.toThrow();
+      await expect(repository.updatePlot('dacha', input)).rejects.toThrow();
+      expect(await repository.getPlots()).toEqual(before);
       expect((await repository.getPlots()).map((plot) => plot.id)).toEqual([
         'dacha',
         'home',
@@ -749,5 +758,64 @@ describe('MockGardenRepository createPlant', () => {
     const stored = await repository.getPlant(created.id);
     expect(stored?.customName).toBe('Исходное название');
     expect(stored?.quantity).toBe(2);
+  });
+});
+
+describe('MockGardenRepository updatePlot', () => {
+  it('updates every location attribute, trims the name and preserves id, order and weather', async () => {
+    const repository = createRepository();
+    const weather = await repository.getCurrentWeather('dacha');
+    const location = structuredClone(homeLocation);
+    location.administrativePath.push({ name: 'Квартал', level: 4, kind: null });
+    const updated = await repository.updatePlot('dacha', {
+      name: '  Сад  ',
+      location,
+    });
+
+    expect(updated).toEqual({ id: 'dacha', name: 'Сад', location });
+    expect(await repository.getPlot('dacha')).toEqual(updated);
+    expect(await repository.getPlots()).toEqual([
+      updated,
+      { id: 'home', name: 'Дом', location: homeLocation },
+    ]);
+    expect(await repository.getCurrentWeather('dacha')).toEqual(weather);
+
+    location.name = 'изменено в источнике';
+    location.administrativePath.forEach((area) => {
+      area.name = 'изменено в источнике';
+    });
+    updated.name = 'изменено';
+    updated.location.latitude = 0;
+    updated.location.administrativePath.forEach((area) => {
+      area.name = 'изменено в результате';
+    });
+    expect(await repository.getPlot('dacha')).toEqual({
+      id: 'dacha',
+      name: 'Сад',
+      location: {
+        ...homeLocation,
+        administrativePath: [
+          ...homeLocation.administrativePath,
+          { name: 'Квартал', level: 4, kind: null },
+        ],
+      },
+    });
+  });
+
+  it('accepts an empty administrative path when updating', async () => {
+    const repository = createRepository();
+    const location = { ...homeLocation, administrativePath: [] };
+    await expect(
+      repository.updatePlot('dacha', { name: 'Сад', location }),
+    ).resolves.toEqual({ id: 'dacha', name: 'Сад', location });
+  });
+
+  it('rejects an unknown plot without changing existing plots', async () => {
+    const repository = createRepository();
+    const before = await repository.getPlots();
+    await expect(
+      repository.updatePlot('unknown', { name: 'Сад', location: homeLocation }),
+    ).rejects.toThrow();
+    expect(await repository.getPlots()).toEqual(before);
   });
 });

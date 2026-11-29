@@ -6,7 +6,7 @@ import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
-import { VApp } from 'vuetify/components';
+import { VApp, VBtn } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type { GardenRepository, PlotLocation } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
@@ -53,6 +53,7 @@ async function mountDetails(repository: GardenRepository, plotId: string) {
     routes: [
       { path: '/garden', component: { template: '<div />' } },
       { path: '/plots/:plotId', component: { template: '<div />' } },
+      { path: '/plots/:plotId/edit', component: { template: '<div />' } },
       { path: '/plots/:plotId/plants/new', component: { template: '<div />' } },
     ],
   });
@@ -197,7 +198,7 @@ describe('PlotDetails', () => {
     expect(wrapper.html()).not.toMatch(
       /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u,
     );
-    expect(wrapper.text()).not.toContain('Редактировать');
+    expect(wrapper.find('a[href="/plots/dacha/edit"]').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('Удалить');
     expect(wrapper.text()).not.toContain('История');
   });
@@ -241,5 +242,23 @@ describe('PlotDetails add plant', () => {
     expect(active.text()).toContain('Огород');
     expect(active.text()).toContain('· 2');
     expect(active.text()).toContain('Томат Сливка');
+  });
+});
+
+describe('PlotDetails edit plot', () => {
+  it('opens editing for the current plot with an accessible MDI action and a touch target', async () => {
+    const wrapper = await mountDetails(new MockGardenRepository(), 'home');
+    await flushPromises();
+    const link = wrapper.find('a[href="/plots/home/edit"]');
+    expect(link.attributes('aria-label')).toBe('Редактирование участка');
+    const action = wrapper
+      .findAllComponents(VBtn)
+      .find((button) => button.props('to') === '/plots/home/edit');
+    expect(action?.props('icon')).toBe('mdi-pencil-outline');
+    expect(action?.props('minWidth')).toBe(44);
+    expect(action?.props('minHeight')).toBe(44);
+    await link.trigger('click');
+    await flushPromises();
+    expect(wrapper.vm.$router.currentRoute.value.path).toBe('/plots/home/edit');
   });
 });
