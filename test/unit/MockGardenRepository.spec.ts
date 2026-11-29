@@ -819,3 +819,93 @@ describe('MockGardenRepository updatePlot', () => {
     expect(await repository.getPlots()).toEqual(before);
   });
 });
+
+describe('MockGardenRepository updatePlant', () => {
+  it('updates editable fields and returns an independent snapshot', async () => {
+    const repository = createRepository();
+    const id = 'cherry-molodezhnaya';
+    const before = await repository.getPlant(id);
+    const summaries = await repository.getPlantCategorySummaries('dacha');
+    const updated = await repository.updatePlant(id, {
+      variety: ' Шоколадница ',
+      customName: ' Вишня у дома ',
+      plantedYear: 2019,
+      locationNote: ' у крыльца ',
+      quantity: 4,
+    });
+
+    const expected = {
+      ...before,
+      variety: 'Шоколадница',
+      customName: 'Вишня у дома',
+      plantedYear: 2019,
+      locationNote: 'у крыльца',
+      quantity: 4,
+    };
+    expect(updated).toEqual(expected);
+    updated.variety = 'изменено';
+    await expect(repository.getPlant(id)).resolves.toEqual(expected);
+    const page = await repository.getPlantsByPlotCategory(
+      'dacha',
+      'fruit-berry',
+    );
+    expect(page.plants.filter((plant) => plant.id === id)).toEqual([expected]);
+    await expect(
+      repository.getPlantCategorySummaries('dacha'),
+    ).resolves.toEqual(summaries);
+  });
+
+  it('clears previously populated optional fields', async () => {
+    const repository = createRepository();
+    const id = 'cherry-molodezhnaya';
+    await repository.updatePlant(id, {
+      variety: 'Молодёжная',
+      plantedYear: 2020,
+      locationNote: 'у калитки',
+      quantity: 2,
+      customName: 'У дома',
+    });
+
+    const updated = await repository.updatePlant(id, {
+      variety: ' ',
+      customName: '',
+      locationNote: '   ',
+      quantity: 3,
+    });
+
+    expect(updated.variety).toBeUndefined();
+    expect(updated.customName).toBeUndefined();
+    expect(updated.plantedYear).toBeUndefined();
+    expect(updated.locationNote).toBeUndefined();
+    expect(updated.quantity).toBe(3);
+    await expect(repository.getPlant(id)).resolves.toEqual(updated);
+  });
+
+  it.each([
+    ['unknown', { quantity: 2 }],
+    ['cherry-molodezhnaya', { quantity: 2, variety: 'Лада' }],
+    ['cherry-molodezhnaya', { quantity: 0 }],
+    ['cherry-molodezhnaya', { quantity: 1.5 }],
+    ['cherry-molodezhnaya', { quantity: 2, plantedYear: 2020.5 }],
+    [
+      'cherry-molodezhnaya',
+      { quantity: 2, plantedYear: new Date().getFullYear() + 1 },
+    ],
+    ['cherry-molodezhnaya', { quantity: 2, customName: ' я ' }],
+  ] as const)(
+    'rejects invalid updates for %s (%j) without changing reads',
+    async (id, input) => {
+      const repository = createRepository();
+      const before = await repository.getPlantsByPlotCategory(
+        'dacha',
+        'fruit-berry',
+      );
+
+      await expect(repository.updatePlant(id, input)).rejects.toThrow();
+
+      await expect(
+        repository.getPlantsByPlotCategory('dacha', 'fruit-berry'),
+      ).resolves.toEqual(before);
+    },
+  );
+});

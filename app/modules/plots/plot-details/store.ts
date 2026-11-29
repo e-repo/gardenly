@@ -7,11 +7,13 @@ import type {
   PlantCategorySummary,
   PlantsPage,
   Plot,
+  UpdatePlantInput,
   WeatherForecast,
 } from '~/domain/garden';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const createPlantErrorKey = 'notifications.errors.createPlant';
+const updatePlantErrorKey = 'notifications.errors.updatePlant';
 
 export interface CategoryPlantsState {
   plants: Plant[];
@@ -73,6 +75,8 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
   >({});
   const loadedPlotId = ref<string | null>(null);
   const isCreating = ref(false);
+  const isUpdating = shallowRef(false);
+  const hasUpdateError = shallowRef(false);
 
   const isNotFound = computed(
     () =>
@@ -133,6 +137,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     const current = categoryPlants.value[category];
 
     setCategoryPlants(category, createLoadingCategoryState(current));
+    const loading = categoryPlants.value[category];
 
     try {
       const page = await repository.getPlantsByPlotCategory(
@@ -141,10 +146,14 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
         { pageToken: current?.loaded ? current.nextPageToken : undefined },
       );
 
-      setCategoryPlants(category, createLoadedCategoryState(current, page));
+      if (categoryPlants.value[category] === loading) {
+        setCategoryPlants(category, createLoadedCategoryState(current, page));
+      }
     } catch (error) {
-      console.error('Не удалось загрузить посадки категории', error);
-      setCategoryPlants(category, createFailedCategoryState(current));
+      if (categoryPlants.value[category] === loading) {
+        console.error('Не удалось загрузить посадки категории', error);
+        setCategoryPlants(category, createFailedCategoryState(current));
+      }
     }
   }
 
@@ -200,11 +209,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
         ];
       }
 
-      categoryPlants.value = Object.fromEntries(
-        Object.entries(categoryPlants.value).filter(
-          ([category]) => category !== culture.category,
-        ),
-      );
+      invalidateCategory(culture.category);
       errorNotifications.clearError(createPlantErrorKey);
       return true;
     } catch (error) {
@@ -213,6 +218,43 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
       return false;
     } finally {
       isCreating.value = false;
+    }
+  }
+
+  function invalidateCategory(category: CultureCategory): void {
+    categoryPlants.value = Object.fromEntries(
+      Object.entries(categoryPlants.value).filter(([key]) => key !== category),
+    );
+  }
+
+  async function updatePlant(
+    id: string,
+    input: UpdatePlantInput,
+  ): Promise<boolean> {
+    if (isUpdating.value) {
+      return false;
+    }
+
+    const repository = useGardenRepository();
+    const errorNotifications = useErrorNotificationsStore();
+    isUpdating.value = true;
+    hasUpdateError.value = false;
+
+    try {
+      const updated = await repository.updatePlant(id, input);
+      const category = cultureById.value[updated.cultureId]?.category;
+      if (loadedPlotId.value === updated.plotId && category) {
+        invalidateCategory(category);
+      }
+      errorNotifications.clearError(updatePlantErrorKey);
+      return true;
+    } catch (error) {
+      console.error('Не удалось обновить посадку', error);
+      hasUpdateError.value = true;
+      errorNotifications.showError(updatePlantErrorKey);
+      return false;
+    } finally {
+      isUpdating.value = false;
     }
   }
 
@@ -226,9 +268,12 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     isNotFound,
     categoryPlants,
     isCreating,
+    isUpdating,
+    hasUpdateError,
     loadPlotDetails,
     loadCategory,
     loadMorePlants,
     createPlant,
+    updatePlant,
   };
 });

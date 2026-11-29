@@ -56,6 +56,10 @@ async function mountDetails(repository: GardenRepository) {
     routes: [
       { path: '/garden', component: { template: '<div />' } },
       { path: '/plots/:plotId', component: { template: '<div />' } },
+      {
+        path: '/plots/:plotId/plants/:plantId/edit',
+        component: { template: '<div />' },
+      },
     ],
   });
   await router.push('/plots/dacha');

@@ -1,0 +1,312 @@
+import { mockNuxtImport } from '@nuxt/test-utils/runtime';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent } from 'vue';
+import { createI18n } from 'vue-i18n';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { createVuetify } from 'vuetify';
+import { VApp, VSelect, VTextField } from 'vuetify/components';
+import { MockGardenRepository } from '~/data/mock-garden-repository';
+import type { GardenRepository } from '~/domain/garden';
+import ru from '~/i18n/locales/ru.json';
+import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
+import PlantEditForm from '~/modules/plots/plant-edit/components/PlantEditForm.vue';
+import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
+
+const { repositoryRef } = vi.hoisted(() => ({
+  repositoryRef: { current: null as GardenRepository | null },
+}));
+mockNuxtImport('useGardenRepository', () => () => repositoryRef.current);
+
+enableAutoUnmount(afterEach);
+vi.stubGlobal('visualViewport', {
+  scale: 1,
+  offsetLeft: 0,
+  offsetTop: 0,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+});
+
+const defaultPlantId = 'cherry-molodezhnaya';
+const editPath = `/plots/dacha/plants/${defaultPlantId}/edit`;
+
+const FormTestHost = defineComponent({
+  components: { AppErrorNotification, PlantEditForm, VApp },
+  props: {
+    plotId: { type: String, required: true },
+    plantId: { type: String, required: true },
+  },
+  template: `
+    <v-app>
+      <PlantEditForm :plot-id="plotId" :plant-id="plantId" />
+      <AppErrorNotification />
+    </v-app>
+  `,
+});
+
+async function mountForm(
+  repository: GardenRepository,
+  { plotId = 'dacha', plantId = defaultPlantId } = {},
+) {
+  repositoryRef.current = repository;
+  setActivePinia(createPinia());
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/plots/:plotId', component: { template: '<div />' } },
+      {
+        path: '/plots/:plotId/plants/:plantId/edit',
+        component: { template: '<div />' },
+      },
+    ],
+  });
+  await router.push(`/plots/${plotId}/plants/${plantId}/edit`);
+  const wrapper = mount(FormTestHost, {
+    attachTo: document.body,
+    props: { plotId, plantId },
+    global: {
+      plugins: [
+        router,
+        createVuetify(),
+        createI18n({ legacy: false, locale: 'ru', messages: { ru } }),
+      ],
+    },
+  });
+  await flushPromises();
+  return { wrapper, router, store: usePlotDetailsStore() };
+}
+
+function field(
+  wrapper: Awaited<ReturnType<typeof mountForm>>['wrapper'],
+  label: string,
+) {
+  const component = wrapper
+    .findAllComponents(VTextField)
+    .find((candidate) => candidate.props('label') === label);
+  if (!component) {
+    throw new Error(`Missing field: ${label}`);
+  }
+  return component.get('input');
+}
+
+describe('PlantEditForm', () => {
+  it('shows the plant, its current values and its read-only context', async () => {
+    const repository = new MockGardenRepository();
+    await repository.updatePlant(defaultPlantId, {
+      variety: 'Молодёжная',
+      plantedYear: 2020,
+      locationNote: 'у калитки',
+      quantity: 2,
+      customName: 'Моя вишня',
+    });
+    const { wrapper } = await mountForm(repository);
+
+    expect(wrapper.text()).toContain('Участок: Дача');
+    expect(wrapper.text()).toContain('Культура: Вишня');
+    const selects = wrapper.findAllComponents(VSelect);
+    expect(selects.map((select) => select.props('label'))).toEqual(['Сорт']);
+    expect(selects[0]?.props('modelValue')).toBe('Молодёжная');
+    expect(field(wrapper, 'Год посадки').element.value).toBe('2020');
+    expect(field(wrapper, 'Место внутри участка').element.value).toBe(
+      'у калитки',
+    );
+    expect(field(wrapper, 'Количество').element.value).toBe('2');
+    expect(field(wrapper, 'Пользовательское название').element.value).toBe(
+      'Моя вишня',
+    );
+    expect(wrapper.findAll('form input')).toHaveLength(5);
+  });
+
+  it.each([{ plantId: 'missing' }, { plotId: 'missing' }, { plotId: 'home' }])(
+    'hides plant details and actions for an invalid route: %j',
+    async (route) => {
+      const { wrapper } = await mountForm(new MockGardenRepository(), route);
+
+      expect(wrapper.text()).toContain('Посадка не найдена');
+      expect(wrapper.text()).not.toContain('Молодёжная');
+      expect(wrapper.text()).not.toContain('Культура: Вишня');
+      expect(wrapper.find('form').exists()).toBe(false);
+    },
+  );
+
+  it('shows loading and a local error when a required request fails', async () => {
+    const repository = new MockGardenRepository();
+    const request =
+      Promise.withResolvers<
+        Awaited<ReturnType<GardenRepository['getPlant']>>
+      >();
+    vi.spyOn(repository, 'getPlant').mockReturnValueOnce(request.promise);
+    const { wrapper } = await mountForm(repository);
+
+    expect(wrapper.get('[role="status"]').text()).toContain(
+      'Загружаем посадку',
+    );
+    expect(wrapper.find('form').exists()).toBe(false);
+    request.reject(new Error('load failed'));
+    await flushPromises();
+    expect(wrapper.text()).toContain('Не удалось загрузить посадку');
+    expect(wrapper.text()).not.toContain('Посадка не найдена');
+    expect(wrapper.find('form').exists()).toBe(false);
+  });
+
+  it('saves all normalized fields and returns to the plot with the same category count', async () => {
+    const repository = new MockGardenRepository();
+    const { wrapper, router, store } = await mountForm(repository);
+    await store.loadPlotDetails('dacha');
+    const summaries = await repository.getPlantCategorySummaries('dacha');
+    wrapper.getComponent(VSelect).vm.$emit('update:modelValue', 'Шоколадница');
+    await field(wrapper, 'Год посадки').setValue('2019');
+    await field(wrapper, 'Место внутри участка').setValue('  у дома  ');
+    await field(wrapper, 'Количество').setValue('4');
+    await field(wrapper, 'Пользовательское название').setValue(
+      '  Садовая вишня  ',
+    );
+
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/plots/dacha');
+    });
+    expect(store.categorySummaries).toEqual(summaries);
+    await expect(repository.getPlant(defaultPlantId)).resolves.toMatchObject({
+      variety: 'Шоколадница',
+      plantedYear: 2019,
+      locationNote: 'у дома',
+      quantity: 4,
+      customName: 'Садовая вишня',
+    });
+  });
+
+  it('clears every optional field and preserves the quantity', async () => {
+    const repository = new MockGardenRepository();
+    await repository.updatePlant(defaultPlantId, {
+      variety: 'Молодёжная',
+      plantedYear: 2020,
+      locationNote: 'у калитки',
+      customName: 'Моя вишня',
+      quantity: 2,
+    });
+    const update = vi.spyOn(repository, 'updatePlant');
+    const { wrapper } = await mountForm(repository);
+    wrapper.getComponent(VSelect).vm.$emit('update:modelValue', '');
+    await field(wrapper, 'Год посадки').setValue('');
+    await field(wrapper, 'Место внутри участка').setValue(' ');
+    await field(wrapper, 'Пользовательское название').setValue('');
+
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(update).toHaveBeenCalledWith(defaultPlantId, {
+      quantity: 2,
+      variety: undefined,
+      plantedYear: undefined,
+      locationNote: undefined,
+      customName: undefined,
+    });
+  });
+
+  it.each([
+    ['Количество', '0', 'Количество должно быть целым числом не меньше 1'],
+    ['Количество', '1.5', 'Количество должно быть целым числом не меньше 1'],
+    ['Количество', '', 'Количество должно быть целым числом не меньше 1'],
+    [
+      'Год посадки',
+      String(new Date().getFullYear() + 1),
+      'Введите корректный год посадки',
+    ],
+    ['Год посадки', '2020.5', 'Введите корректный год посадки'],
+    [
+      'Пользовательское название',
+      'я',
+      'Название должно содержать от 3 до 200 символов',
+    ],
+  ])('rejects invalid %s (%s) before saving', async (label, value, error) => {
+    const repository = new MockGardenRepository();
+    const update = vi.spyOn(repository, 'updatePlant');
+    const { wrapper } = await mountForm(repository);
+
+    await field(wrapper, label).setValue(value);
+    await wrapper.get('form').trigger('submit');
+
+    expect(wrapper.text()).toContain(error);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('offers only catalog varieties and rejects a value from another culture', async () => {
+    const repository = new MockGardenRepository();
+    const update = vi.spyOn(repository, 'updatePlant');
+    const { wrapper } = await mountForm(repository);
+    const select = wrapper.getComponent(VSelect);
+    expect(
+      select.props('items')?.map((item: { title: string }) => item.title),
+    ).toEqual(['Без сорта', 'Молодёжная', 'Шоколадница', 'Тургеневка']);
+
+    select.vm.$emit('update:modelValue', 'Лада');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.text()).toContain('Выберите сорт из списка');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('cancels without saving the draft', async () => {
+    const repository = new MockGardenRepository();
+    const update = vi.spyOn(repository, 'updatePlant');
+    const { wrapper, router } = await mountForm(repository);
+    await field(wrapper, 'Количество').setValue('4');
+
+    await wrapper.get('form button[type="button"]').trigger('click');
+    await flushPromises();
+
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/plots/dacha');
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('blocks a repeat submit and preserves the draft on save failure', async () => {
+    const repository = new MockGardenRepository();
+    const request =
+      Promise.withResolvers<
+        Awaited<ReturnType<GardenRepository['updatePlant']>>
+      >();
+    const update = vi
+      .spyOn(repository, 'updatePlant')
+      .mockReturnValueOnce(request.promise);
+    const { wrapper, router, store } = await mountForm(repository);
+    await field(wrapper, 'Пользовательское название').setValue('Моя вишня');
+
+    await wrapper.get('form').trigger('submit');
+    expect(
+      wrapper.get('button[type="submit"]').attributes('disabled'),
+    ).toBeDefined();
+    await wrapper.get('form').trigger('submit');
+    expect(update).toHaveBeenCalledTimes(1);
+
+    request.reject(new Error('save failed'));
+    await flushPromises();
+
+    expect(store.hasUpdateError).toBe(true);
+    expect(router.currentRoute.value.path).toBe(editPath);
+    expect(field(wrapper, 'Пользовательское название').element.value).toBe(
+      'Моя вишня',
+    );
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        'Не удалось обновить посадку',
+      );
+    });
+    expect(wrapper.get('form').text()).not.toContain(
+      'Не удалось обновить посадку',
+    );
+  });
+
+  it('provides only save and cancel actions and avoids emoji', async () => {
+    const { wrapper } = await mountForm(new MockGardenRepository());
+
+    expect(
+      wrapper.findAll('form button').map((button) => button.text()),
+    ).toEqual(['Сохранить изменения', 'Отмена']);
+    expect(wrapper.text()).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+});

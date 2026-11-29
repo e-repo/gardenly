@@ -59,6 +59,14 @@ export interface NewPlantInput {
   quantity?: number;
 }
 
+export interface UpdatePlantInput {
+  variety?: string;
+  customName?: string;
+  plantedYear?: number;
+  locationNote?: string;
+  quantity: number;
+}
+
 export type CultureCategory =
   'fruit-berry' | 'vegetable-garden' | 'woody-ornamental' | 'flower';
 
@@ -120,6 +128,7 @@ export interface GardenRepository {
   updatePlot(id: string, input: UpdatePlotInput): Promise<Plot>;
   getPlant(id: string): Promise<Plant | null>;
   createPlant(input: NewPlantInput): Promise<Plant>;
+  updatePlant(id: string, input: UpdatePlantInput): Promise<Plant>;
   getPlantCategorySummaries(plotId: string): Promise<PlantCategorySummary[]>;
   getPlantsByPlotCategory(
     plotId: string,

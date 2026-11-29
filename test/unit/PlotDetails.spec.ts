@@ -55,6 +55,10 @@ async function mountDetails(repository: GardenRepository, plotId: string) {
       { path: '/plots/:plotId', component: { template: '<div />' } },
       { path: '/plots/:plotId/edit', component: { template: '<div />' } },
       { path: '/plots/:plotId/plants/new', component: { template: '<div />' } },
+      {
+        path: '/plots/:plotId/plants/:plantId/edit',
+        component: { template: '<div />' },
+      },
     ],
   });
   await router.push(`/plots/${plotId}`);
@@ -260,5 +264,53 @@ describe('PlotDetails edit plot', () => {
     await link.trigger('click');
     await flushPromises();
     expect(wrapper.vm.$router.currentRoute.value.path).toBe('/plots/home/edit');
+  });
+});
+
+describe('PlotDetails edit plant', () => {
+  it('exposes a single accessible edit action for the plant and opens its route', async () => {
+    const repository = new MockGardenRepository();
+    const plantId = 'tomato-byche-serdtse';
+    await repository.updatePlant(plantId, {
+      variety: 'Бычье сердце',
+      quantity: 5,
+      customName: 'Тепличные томаты',
+    });
+    const wrapper = await mountDetails(repository, 'dacha');
+    await flushPromises();
+    const panel = wrapper
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Огород'));
+    if (!panel) {
+      throw new Error('Missing garden category');
+    }
+    await panel.trigger('click');
+    await flushPromises();
+
+    const path = `/plots/dacha/plants/${plantId}/edit`;
+    const section = wrapper.get('.v-expansion-panel--active');
+    const link = section.get(`a[href="${path}"]`);
+    expect(link.attributes('aria-label')).toBe(
+      'Редактировать посадку: Тепличные томаты',
+    );
+    expect(
+      section
+        .findAll('a, [role="button"]')
+        .filter((control) => control.element !== panel.element),
+    ).toHaveLength(1);
+    expect(section.findAll('.v-expansion-panel-text button')).toHaveLength(0);
+    expect(section.text()).toContain('Тепличные томаты');
+    expect(section.html()).not.toMatch(/\p{Extended_Pictographic}/u);
+    const action = wrapper
+      .findAllComponents(VBtn)
+      .find((button) => button.props('to') === path);
+    expect(action?.props('icon')).toBe('mdi-pencil-outline');
+    expect(action?.props('minWidth')).toBe(44);
+    expect(action?.props('minHeight')).toBe(44);
+
+    await link.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.vm.$router.currentRoute.value.path).toBe(path);
   });
 });

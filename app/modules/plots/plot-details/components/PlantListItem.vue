@@ -12,6 +12,10 @@ const { t } = useI18n();
 const title = computed(() =>
   [props.culture.name, props.plant.variety].filter(Boolean).join(' '),
 );
+const editRoute = computed(
+  () =>
+    `/plots/${encodeURIComponent(props.plant.plotId)}/plants/${encodeURIComponent(props.plant.id)}/edit`,
+);
 
 const meta = computed(() => {
   const parts = [t('pages.plotDetails.quantity', { n: props.plant.quantity })];
@@ -30,9 +34,40 @@ const meta = computed(() => {
 
 <template>
   <v-list-item class="px-0">
-    <v-list-item-title class="text-blue-grey-darken-4">
+    <v-list-item-title class="plant-list-text text-blue-grey-darken-4">
       {{ title }}
     </v-list-item-title>
-    <v-list-item-subtitle>{{ meta }}</v-list-item-subtitle>
+    <div v-if="props.plant.customName" class="plant-list-text text-body-2">
+      {{ props.plant.customName }}
+    </div>
+    <v-list-item-subtitle class="plant-list-meta plant-list-text">
+      {{ meta }}
+    </v-list-item-subtitle>
+    <template #append>
+      <v-btn
+        icon="mdi-pencil-outline"
+        :to="editRoute"
+        :aria-label="
+          $t('pages.plotDetails.editPlant', {
+            name: props.plant.customName || title,
+          })
+        "
+        variant="text"
+        color="blue-grey-darken-2"
+        :min-width="44"
+        :min-height="44"
+      />
+    </template>
   </v-list-item>
 </template>
+
+<style scoped>
+.plant-list-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.plant-list-meta {
+  display: block;
+}
+</style>

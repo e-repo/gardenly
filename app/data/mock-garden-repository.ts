@@ -12,6 +12,7 @@ import type {
   PlantsPage,
   PlantsPageRequest,
   Plot,
+  UpdatePlantInput,
   UpdatePlotInput,
   UserProfile,
   WeatherForecast,
@@ -98,27 +99,13 @@ function isValidPlotLocation(location: unknown): location is PlotLocation {
   );
 }
 
-interface NormalizedNewPlantInput {
-  plotId: string;
-  cultureId: string;
-  variety: string | undefined;
-  customName: string | undefined;
-  plantedYear: number | undefined;
-  locationNote: string | undefined;
-  quantity: number;
-}
-
-function normalizePlantInput(input: NewPlantInput): NormalizedNewPlantInput {
-  const runtimeInput: Partial<NewPlantInput> = input;
-
+function normalizePlantInput(input: UpdatePlantInput) {
   return {
-    plotId: input.plotId.trim(),
-    cultureId: input.cultureId.trim(),
-    variety: runtimeInput.variety?.trim() || undefined,
+    variety: input.variety?.trim() || undefined,
     customName: input.customName?.trim() || undefined,
-    plantedYear: runtimeInput.plantedYear,
+    plantedYear: input.plantedYear,
     locationNote: input.locationNote?.trim() || undefined,
-    quantity: input.quantity ?? 1,
+    quantity: input.quantity,
   };
 }
 
@@ -126,10 +113,7 @@ function getPlantVarietyError(
   variety: string | undefined,
   culture: Culture,
 ): Error | null {
-  if (!variety) {
-    return new Error('Сорт обязателен');
-  }
-  if (!culture.commonVarieties.includes(variety)) {
+  if (variety !== undefined && !culture.commonVarieties.includes(variety)) {
     return new Error('Сорт не входит в каталог культуры');
   }
 
@@ -146,9 +130,8 @@ function getPlantQuantityError(quantity: number): Error | null {
 
 function getPlantedYearError(plantedYear: number | undefined): Error | null {
   if (
-    plantedYear === undefined ||
-    !Number.isInteger(plantedYear) ||
-    plantedYear > new Date().getFullYear()
+    plantedYear !== undefined &&
+    (!Number.isInteger(plantedYear) || plantedYear > new Date().getFullYear())
   ) {
     return new Error('Год посадки некорректен');
   }
@@ -164,6 +147,23 @@ function getCustomNameError(customName: string | undefined): Error | null {
   }
 
   return null;
+}
+
+function getPlantInputError(
+  input: UpdatePlantInput,
+  culture: Culture,
+  isCreation: boolean,
+): Error | null {
+  return (
+    (isCreation && input.variety === undefined
+      ? new Error('Сорт обязателен')
+      : getPlantVarietyError(input.variety, culture)) ??
+    getPlantQuantityError(input.quantity) ??
+    (isCreation && input.plantedYear === undefined
+      ? new Error('Год посадки некорректен')
+      : getPlantedYearError(input.plantedYear)) ??
+    getCustomNameError(input.customName)
+  );
 }
 
 export class MockGardenRepository implements GardenRepository {
@@ -238,23 +238,20 @@ export class MockGardenRepository implements GardenRepository {
   }
 
   createPlant(input: NewPlantInput): Promise<Plant> {
-    const normalized = normalizePlantInput(input);
-    const plot = this.plots.find(
-      (candidate) => candidate.id === normalized.plotId,
-    );
-    const culture = cultures.find(
-      (candidate) => candidate.id === normalized.cultureId,
-    );
+    const plotId = input.plotId.trim();
+    const cultureId = input.cultureId.trim();
+    const plot = this.plots.find((candidate) => candidate.id === plotId);
+    const culture = cultures.find((candidate) => candidate.id === cultureId);
 
     if (!plot || !culture) {
       return Promise.reject(new Error('Участок или культура не найдены'));
     }
 
-    const validationError =
-      getPlantVarietyError(normalized.variety, culture) ??
-      getPlantQuantityError(normalized.quantity) ??
-      getPlantedYearError(normalized.plantedYear) ??
-      getCustomNameError(normalized.customName);
+    const normalized = normalizePlantInput({
+      ...input,
+      quantity: input.quantity ?? 1,
+    });
+    const validationError = getPlantInputError(normalized, culture, true);
     if (validationError) {
       return Promise.reject(validationError);
     }
@@ -262,17 +259,37 @@ export class MockGardenRepository implements GardenRepository {
     this.plantCounter += 1;
     const plant: Plant = {
       id: `plant-${String(this.plantCounter)}`,
-      plotId: normalized.plotId,
-      cultureId: normalized.cultureId,
-      variety: normalized.variety,
-      customName: normalized.customName,
-      plantedYear: normalized.plantedYear,
-      locationNote: normalized.locationNote,
-      quantity: normalized.quantity,
+      plotId,
+      cultureId,
+      ...normalized,
       createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     };
     this.plants.push(plant);
 
+    return Promise.resolve(structuredClone(plant));
+  }
+
+  updatePlant(id: string, input: UpdatePlantInput): Promise<Plant> {
+    const index = this.plants.findIndex((plant) => plant.id === id);
+    const current = this.plants[index];
+    if (!current) {
+      return Promise.reject(new Error('Посадка не найдена'));
+    }
+    const culture = cultures.find(
+      (candidate) => candidate.id === current.cultureId,
+    );
+    if (!culture) {
+      return Promise.reject(new Error('Культура не найдена'));
+    }
+
+    const normalized = normalizePlantInput(input);
+    const validationError = getPlantInputError(normalized, culture, false);
+    if (validationError) {
+      return Promise.reject(validationError);
+    }
+
+    const plant = { ...current, ...normalized };
+    this.plants[index] = plant;
     return Promise.resolve(structuredClone(plant));
   }
 

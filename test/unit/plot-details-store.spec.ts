@@ -324,3 +324,108 @@ describe('plot details store createPlant', () => {
     expect(store.isCreating).toBe(false);
   });
 });
+
+describe('plot details store updatePlant', () => {
+  const id = 'cherry-molodezhnaya';
+
+  it('invalidates the edited category and reloads it from the first page without changing counts', async () => {
+    const repository = new MockGardenRepository();
+    useRepository(repository);
+    const readPage = vi.spyOn(repository, 'getPlantsByPlotCategory');
+    const store = usePlotDetailsStore();
+    await store.loadPlotDetails('dacha');
+    await store.loadCategory('fruit-berry');
+    await store.loadMorePlants('fruit-berry');
+    await store.loadCategory('flower');
+    const flowers = store.categoryPlants.flower;
+    const summaries = structuredClone(toRaw(store.categorySummaries));
+
+    await expect(store.updatePlant(id, { quantity: 4 })).resolves.toBe(true);
+
+    expect(store.isUpdating).toBe(false);
+    expect(store.hasUpdateError).toBe(false);
+    expect(store.categorySummaries).toEqual(summaries);
+    expect(store.categoryPlants.flower).toBe(flowers);
+    expect(store.categoryPlants['fruit-berry']).toBeUndefined();
+    await store.loadCategory('fruit-berry');
+    expect(readPage).toHaveBeenLastCalledWith('dacha', 'fruit-berry', {
+      pageToken: undefined,
+    });
+    expect(
+      store.categoryPlants['fruit-berry']?.plants.filter(
+        (plant) => plant.id === id,
+      ),
+    ).toEqual([expect.objectContaining({ quantity: 4 })]);
+  });
+
+  it('preserves cached plants and counts on failure and clears its notification on retry', async () => {
+    const repository = new MockGardenRepository();
+    useRepository(repository);
+    const update = vi
+      .spyOn(repository, 'updatePlant')
+      .mockRejectedValueOnce(new Error('fail'));
+    const store = usePlotDetailsStore();
+    const notifications = useErrorNotificationsStore();
+    await store.loadPlotDetails('dacha');
+    await store.loadCategory('fruit-berry');
+    const category = store.categoryPlants['fruit-berry'];
+    const summaries = structuredClone(toRaw(store.categorySummaries));
+
+    await expect(store.updatePlant(id, { quantity: 4 })).resolves.toBe(false);
+
+    expect(store.hasUpdateError).toBe(true);
+    expect(store.isUpdating).toBe(false);
+    expect(store.categoryPlants['fruit-berry']).toBe(category);
+    expect(store.categorySummaries).toEqual(summaries);
+    expect(notifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.updatePlant',
+    );
+
+    await expect(store.updatePlant(id, { quantity: 4 })).resolves.toBe(true);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(store.hasUpdateError).toBe(false);
+    expect(notifications.currentNotification).toBeNull();
+  });
+
+  it('blocks repeat submissions while an update is pending', async () => {
+    const repository = new MockGardenRepository();
+    const update = repository.updatePlant.bind(repository);
+    const pending = Promise.withResolvers<Plant>();
+    const updateSpy = vi
+      .spyOn(repository, 'updatePlant')
+      .mockReturnValueOnce(pending.promise);
+    useRepository(repository);
+    const store = usePlotDetailsStore();
+
+    const first = store.updatePlant(id, { quantity: 4 });
+
+    expect(store.isUpdating).toBe(true);
+    await expect(store.updatePlant(id, { quantity: 5 })).resolves.toBe(false);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    pending.resolve(await update(id, { quantity: 4 }));
+    await expect(first).resolves.toBe(true);
+    expect(store.isUpdating).toBe(false);
+  });
+
+  it('ignores a stale page that returns after invalidation', async () => {
+    const repository = new MockGardenRepository();
+    const stale = await repository.getPlantsByPlotCategory(
+      'dacha',
+      'fruit-berry',
+    );
+    const pending = Promise.withResolvers<PlantsPage>();
+    vi.spyOn(repository, 'getPlantsByPlotCategory').mockReturnValueOnce(
+      pending.promise,
+    );
+    useRepository(repository);
+    const store = usePlotDetailsStore();
+    await store.loadPlotDetails('dacha');
+    const firstRead = store.loadCategory('fruit-berry');
+
+    await expect(store.updatePlant(id, { quantity: 4 })).resolves.toBe(true);
+    pending.resolve(stale);
+    await firstRead;
+
+    expect(store.categoryPlants['fruit-berry']).toBeUndefined();
+  });
+});
