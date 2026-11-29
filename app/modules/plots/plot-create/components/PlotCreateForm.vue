@@ -1,29 +1,36 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
+import type { PlotLocation } from '~/domain/garden';
 import { usePlotsStore } from '~/modules/plots/garden/store';
+import PlotLocationSearch from '~/shared/components/PlotLocationSearch.vue';
 
 const { t } = useI18n();
 const router = useRouter();
 const store = usePlotsStore();
 
 const name = ref('');
-const locationLabel = ref('');
+const selectedLocation = shallowRef<PlotLocation | null>(null);
 const nameError = ref('');
 const locationError = ref('');
 
 async function submit() {
+  if (store.isCreating) {
+    return;
+  }
+
   nameError.value = name.value.trim() ? '' : t('pages.newPlot.nameRequired');
-  locationError.value = locationLabel.value.trim()
+  locationError.value = selectedLocation.value
     ? ''
     : t('pages.newPlot.locationRequired');
+  const location = selectedLocation.value;
 
-  if (nameError.value || locationError.value) {
+  if (nameError.value || locationError.value || !location) {
     return;
   }
 
   const created = await store.createPlot({
     name: name.value,
-    locationLabel: locationLabel.value,
+    location: structuredClone(location),
   });
 
   if (created) {
@@ -44,11 +51,12 @@ async function cancel() {
       :error-messages="nameError"
       class="mb-2"
     />
-    <v-text-field
-      v-model="locationLabel"
+    <PlotLocationSearch
+      v-model="selectedLocation"
       :label="$t('pages.newPlot.locationLabel')"
-      :error-messages="locationError"
-      class="mb-2"
+      :error-message="locationError"
+      :disabled="store.isCreating"
+      @update:model-value="locationError = ''"
     />
 
     <v-btn

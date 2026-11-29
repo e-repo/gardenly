@@ -6,20 +6,45 @@ import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
-import { VApp } from 'vuetify/components';
+import { VApp, VAutocomplete } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
-import type { GardenRepository } from '~/domain/garden';
+import { MockGeocodingRepository } from '~/data/mock-geocoding-repository';
+import type {
+  GardenRepository,
+  NewPlotInput,
+  PlotLocation,
+} from '~/domain/garden';
+import type { GeocodingRepository } from '~/domain/geocoding';
 import ru from '~/i18n/locales/ru.json';
 import PlotCreateForm from '~/modules/plots/plot-create/components/PlotCreateForm.vue';
 import { usePlotsStore } from '~/modules/plots/garden/store';
 import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
-const { repositoryRef } = vi.hoisted(() => ({
-  repositoryRef: { current: null as GardenRepository | null },
+const { gardenRepositoryRef, geocodingRepositoryRef } = vi.hoisted(() => ({
+  gardenRepositoryRef: { current: null as GardenRepository | null },
+  geocodingRepositoryRef: { current: null as GeocodingRepository | null },
 }));
 
-mockNuxtImport('useGardenRepository', () => () => repositoryRef.current);
+mockNuxtImport('useGardenRepository', () => () => gardenRepositoryRef.current);
+mockNuxtImport(
+  'useGeocodingRepository',
+  () => () => geocodingRepositoryRef.current,
+);
+
+const selectedLocation: PlotLocation = {
+  geonameId: 100002,
+  name: 'Александровка',
+  country: 'Россия',
+  countryCode: 'RU',
+  administrativePath: [
+    { name: 'Воронежская область', level: 1, kind: 'region' },
+    { name: 'Рамонский район', level: 2, kind: 'district' },
+  ],
+  latitude: 51.85,
+  longitude: 39.42,
+  timezone: 'Europe/Moscow',
+};
 
 const FormTestHost = defineComponent({
   components: { AppErrorNotification, PlotCreateForm, VApp },
@@ -35,8 +60,10 @@ vi.stubGlobal('visualViewport', {
 });
 
 async function mountForm(repository: GardenRepository) {
-  repositoryRef.current = repository;
-  setActivePinia(createPinia());
+  gardenRepositoryRef.current = repository;
+  geocodingRepositoryRef.current = new MockGeocodingRepository();
+  const pinia = createPinia();
+  setActivePinia(pinia);
 
   const router = createRouter({
     history: createMemoryHistory(),
@@ -52,6 +79,7 @@ async function mountForm(repository: GardenRepository) {
     attachTo: document.body,
     global: {
       plugins: [
+        pinia,
         router,
         createVuetify(),
         createI18n({ legacy: false, locale: 'ru', messages: { ru } }),
@@ -62,16 +90,29 @@ async function mountForm(repository: GardenRepository) {
   return { wrapper, router };
 }
 
+async function selectLocation(wrapper: ReturnType<typeof mount>) {
+  wrapper
+    .findComponent(VAutocomplete)
+    .vm.$emit('update:modelValue', selectedLocation);
+  await flushPromises();
+}
+
+async function fillRequiredFields(wrapper: ReturnType<typeof mount>) {
+  await wrapper.find('input').setValue('Теплица');
+  await selectLocation(wrapper);
+}
+
 describe('PlotCreateForm', () => {
   beforeEach(() => {
-    repositoryRef.current = null;
+    gardenRepositoryRef.current = null;
+    geocodingRepositoryRef.current = null;
   });
 
   afterEach(() => {
     document.body.innerHTML = '';
   });
 
-  it('requires name and location and does not call the repository', async () => {
+  it('requires name and a selected location without calling the repository', async () => {
     const repository = new MockGardenRepository();
     const createPlot = vi.spyOn(repository, 'createPlot');
     const { wrapper } = await mountForm(repository);
@@ -80,53 +121,77 @@ describe('PlotCreateForm', () => {
     await wrapper.find('form').trigger('submit');
 
     expect(wrapper.text()).toContain('Введите название участка');
-    expect(wrapper.text()).toContain('Введите локацию участка');
+    expect(wrapper.text()).toContain('Выберите локацию участка');
     expect(createPlot).not.toHaveBeenCalled();
     expect(errorNotifications.currentNotification).toBeNull();
   });
 
-  it('rejects values consisting only of whitespace', async () => {
+  it('rejects a name consisting only of whitespace', async () => {
     const repository = new MockGardenRepository();
     const createPlot = vi.spyOn(repository, 'createPlot');
     const { wrapper } = await mountForm(repository);
 
-    const inputs = wrapper.findAll('input');
-    await inputs[0]?.setValue('   ');
-    await inputs[1]?.setValue('  ');
+    await wrapper.find('input').setValue('   ');
+    await selectLocation(wrapper);
     await wrapper.find('form').trigger('submit');
 
     expect(wrapper.text()).toContain('Введите название участка');
     expect(createPlot).not.toHaveBeenCalled();
   });
 
-  it('blocks repeated submission while saving', async () => {
+  it('rejects a location reset after selection instead of sending the query', async () => {
     const repository = new MockGardenRepository();
-    repository.createPlot = () => new Promise(() => {});
+    const createPlot = vi.spyOn(repository, 'createPlot');
     const { wrapper } = await mountForm(repository);
+    await fillRequiredFields(wrapper);
 
-    const inputs = wrapper.findAll('input');
-    await inputs[0]?.setValue('Теплица');
-    await inputs[1]?.setValue('За домом');
+    const input = wrapper.findComponent(VAutocomplete).find('input');
+    (input.element as HTMLInputElement).focus();
+    await input.setValue('Але');
+    await wrapper.find('form').trigger('submit');
+
+    expect(wrapper.text()).toContain('Выберите локацию участка');
+    expect(createPlot).not.toHaveBeenCalled();
+  });
+
+  it('blocks repeated submission and location changes while saving', async () => {
+    const repository = new MockGardenRepository();
+    const createPlot = vi.fn(() => new Promise<never>(() => {}));
+    repository.createPlot = createPlot;
+    const { wrapper } = await mountForm(repository);
+    await fillRequiredFields(wrapper);
+
+    await wrapper.find('form').trigger('submit');
     await wrapper.find('form').trigger('submit');
 
     const submit = wrapper.find('button[type="submit"]');
     expect(submit.attributes('disabled')).toBeDefined();
+    expect(wrapper.findComponent(VAutocomplete).props('disabled')).toBe(true);
+    expect(createPlot).toHaveBeenCalledTimes(1);
   });
 
-  it('creates a normalized plot and returns to /garden', async () => {
+  it('creates a plot with the full independent location and returns to /garden', async () => {
     const repository = new MockGardenRepository();
+    const createPlot = vi.spyOn(repository, 'createPlot');
     const { wrapper, router } = await mountForm(repository);
     const store = usePlotsStore();
 
-    const inputs = wrapper.findAll('input');
-    await inputs[0]?.setValue('  Теплица  ');
-    await inputs[1]?.setValue(' За домом ');
+    await wrapper.find('input').setValue('  Теплица  ');
+    await selectLocation(wrapper);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
+    expect(createPlot).toHaveBeenCalledWith({
+      name: '  Теплица  ',
+      location: selectedLocation,
+    });
+    const input = createPlot.mock.calls[0]?.[0] as NewPlotInput;
+    expect(input.location).not.toBe(selectedLocation);
+    expect(input.location).toEqual(selectedLocation);
+
     const created = store.plots.at(-1);
     expect(created?.name).toBe('Теплица');
-    expect(created?.locationLabel).toBe('За домом');
+    expect(created?.location).toEqual(selectedLocation);
     expect(store.weatherByPlotId[created?.id ?? '']).toBeNull();
     await vi.waitFor(() => {
       expect(router.currentRoute.value.path).toBe('/garden');
@@ -154,10 +219,8 @@ describe('PlotCreateForm', () => {
     const repository = new MockGardenRepository();
     repository.createPlot = () => Promise.reject(new Error('fail'));
     const { wrapper, router } = await mountForm(repository);
+    await fillRequiredFields(wrapper);
 
-    const inputs = wrapper.findAll('input');
-    await inputs[0]?.setValue('Теплица');
-    await inputs[1]?.setValue('За домом');
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
@@ -171,7 +234,11 @@ describe('PlotCreateForm', () => {
     );
     expect(wrapper.find('form').find('.v-alert').exists()).toBe(false);
     expect(router.currentRoute.value.path).toBe('/plots/new');
-    expect((inputs[0]?.element as HTMLInputElement).value).toBe('Теплица');
-    expect((inputs[1]?.element as HTMLInputElement).value).toBe('За домом');
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe(
+      'Теплица',
+    );
+    expect(wrapper.findComponent(VAutocomplete).props('modelValue')).toEqual(
+      selectedLocation,
+    );
   });
 });
