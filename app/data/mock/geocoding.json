@@ -1,0 +1,189 @@
+{
+  "results": [
+    {
+      "id": 100001,
+      "name": "Александровка",
+      "latitude": 51.62,
+      "longitude": 39.55,
+      "feature_code": "PPL",
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Воронежская область",
+      "admin2": "Новоусманский район",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100002,
+      "name": "Александровка",
+      "latitude": 51.85,
+      "longitude": 39.42,
+      "feature_code": "PPL",
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Воронежская область",
+      "admin2": "Рамонский район",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100003,
+      "name": "Александровка",
+      "latitude": 52.31,
+      "longitude": 40.12,
+      "feature_code": "PPL",
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Липецкая область",
+      "admin2": "Добринский район",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100004,
+      "name": "Полный Путь",
+      "latitude": 55.75,
+      "longitude": 37.61,
+      "feature_code": "PPL",
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "admin2": "Одинцовский район",
+      "admin3": "Городское поселение",
+      "admin4": "Микрорайон",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100005,
+      "name": "Пропуск Уровня",
+      "latitude": 55.75,
+      "longitude": 37.61,
+      "feature_code": "PPL",
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "admin2": "  ",
+      "admin3": "Городское поселение",
+      "admin4": "",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100006,
+      "name": "Пустынь",
+      "latitude": 60.01,
+      "longitude": 30.01,
+      "feature_code": "PPL",
+      "country_code": "RU",
+      "country": "Россия",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100101,
+      "name": "Лимит 01",
+      "latitude": 55.01,
+      "longitude": 37.01,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100102,
+      "name": "Лимит 02",
+      "latitude": 55.02,
+      "longitude": 37.02,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100103,
+      "name": "Лимит 03",
+      "latitude": 55.03,
+      "longitude": 37.03,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100104,
+      "name": "Лимит 04",
+      "latitude": 55.04,
+      "longitude": 37.04,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100105,
+      "name": "Лимит 05",
+      "latitude": 55.05,
+      "longitude": 37.05,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100106,
+      "name": "Лимит 06",
+      "latitude": 55.06,
+      "longitude": 37.06,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100107,
+      "name": "Лимит 07",
+      "latitude": 55.07,
+      "longitude": 37.07,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100108,
+      "name": "Лимит 08",
+      "latitude": 55.08,
+      "longitude": 37.08,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100109,
+      "name": "Лимит 09",
+      "latitude": 55.09,
+      "longitude": 37.09,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100110,
+      "name": "Лимит 10",
+      "latitude": 55.1,
+      "longitude": 37.1,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    },
+    {
+      "id": 100111,
+      "name": "Лимит 11",
+      "latitude": 55.11,
+      "longitude": 37.11,
+      "country_code": "RU",
+      "country": "Россия",
+      "admin1": "Московская область",
+      "timezone": "Europe/Moscow"
+    }
+  ],
+  "generationtime_ms": 0.1
+}
