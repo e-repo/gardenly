@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Plot, WeatherForecast } from '~/domain/garden';
 import { formatTemperature, weatherIcon } from '~/modules/plots/weather';
+import { formatPlotLocation } from '~/shared/plot-location';
 
 defineProps<{
   plot: Plot;
@@ -21,7 +22,9 @@ defineProps<{
         <v-card-title class="text-blue-grey-darken-4">
           {{ plot.name }}
         </v-card-title>
-        <v-card-subtitle>{{ plot.locationLabel }}</v-card-subtitle>
+        <v-card-subtitle class="plot-card__location">
+          {{ formatPlotLocation(plot.location) }}
+        </v-card-subtitle>
       </v-card-item>
       <v-card-text class="d-flex align-center ga-2 text-blue-grey-darken-4">
         <template v-if="weather">
@@ -40,5 +43,10 @@ defineProps<{
 <style scoped>
 .plot-card {
   border-color: rgb(var(--v-theme-teal-lighten-3));
+}
+
+.plot-card__location {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 </style>

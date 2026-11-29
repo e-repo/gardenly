@@ -8,7 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
 import { VApp } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
-import type { GardenRepository } from '~/domain/garden';
+import type { GardenRepository, PlotLocation } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
 import PlotDetails from '~/modules/plots/plot-details/components/PlotDetails.vue';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
@@ -32,6 +32,17 @@ const DetailsTestHost = defineComponent({
   components: { PlotDetails, VApp },
   template: '<v-app><PlotDetails /></v-app>',
 });
+
+const emptyPathLocation: PlotLocation = {
+  geonameId: 100006,
+  name: 'Пустынь',
+  country: 'Россия',
+  countryCode: 'RU',
+  administrativePath: [],
+  latitude: 60.01,
+  longitude: 30.01,
+  timezone: 'Europe/Moscow',
+};
 
 async function mountDetails(repository: GardenRepository, plotId: string) {
   repositoryRef.current = repository;
@@ -78,7 +89,9 @@ describe('PlotDetails', () => {
 
     const text = wrapper.text();
     expect(text).toContain('Дача');
-    expect(text).toContain('Новая Усмань');
+    expect(text).toContain(
+      'Новая Усмань, Новоусманский район, Воронежская область, Россия',
+    );
     expect(text).toContain('+18 °C');
     expect(wrapper.find('a[href="/garden"]').exists()).toBe(true);
 
@@ -95,6 +108,20 @@ describe('PlotDetails', () => {
     expect(text).toContain('· 32');
     expect(wrapper.findAll('.v-expansion-panel--active')).toHaveLength(0);
     expect(text).not.toContain('Антоновка');
+  });
+
+  it('shows an empty administrative path without empty separators', async () => {
+    const repository = new MockGardenRepository();
+    const created = await repository.createPlot({
+      name: 'Теплица',
+      location: emptyPathLocation,
+    });
+    const wrapper = await mountDetails(repository, created.id);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Пустынь, Россия');
+    expect(wrapper.text()).not.toContain(', ,');
+    expect(wrapper.text()).toContain('Погода пока недоступна');
   });
 
   it('loads category plants on first expand', async () => {

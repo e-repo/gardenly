@@ -8,7 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
 import { VApp } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
-import type { GardenRepository } from '~/domain/garden';
+import type { GardenRepository, PlotLocation } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
 import GardenOverview from '~/modules/plots/garden/components/GardenOverview.vue';
 
@@ -22,6 +22,17 @@ const OverviewTestHost = defineComponent({
   components: { GardenOverview, VApp },
   template: '<v-app><GardenOverview /></v-app>',
 });
+
+const emptyPathLocation: PlotLocation = {
+  geonameId: 100006,
+  name: 'Пустынь',
+  country: 'Россия',
+  countryCode: 'RU',
+  administrativePath: [],
+  latitude: 60.01,
+  longitude: 30.01,
+  timezone: 'Europe/Moscow',
+};
 
 async function mountOverview(repository: GardenRepository) {
   repositoryRef.current = repository;
@@ -76,22 +87,32 @@ describe('GardenOverview', () => {
     expect(cards).toHaveLength(2);
     expect(cards[0]?.attributes('href')).toBe('/plots/dacha');
     expect(cards[0]?.text()).toContain('Дача');
-    expect(cards[0]?.text()).toContain('Новая Усмань');
+    expect(cards[0]?.text()).toContain(
+      'Новая Усмань, Новоусманский район, Воронежская область, Россия',
+    );
     expect(cards[0]?.text()).toContain('+18 °C');
     expect(cards[1]?.attributes('href')).toBe('/plots/home');
     expect(cards[1]?.text()).toContain('Дом');
+    expect(cards[1]?.text()).toContain(
+      'Воронеж, Железнодорожный район, Воронежская область, Россия',
+    );
     expect(cards[1]?.text()).toContain('+16 °C');
   });
 
   it('shows an understandable fallback for a plot without weather', async () => {
     const repository = new MockGardenRepository();
-    await repository.createPlot({ name: 'Теплица', locationLabel: 'За домом' });
+    await repository.createPlot({
+      name: 'Теплица',
+      location: emptyPathLocation,
+    });
     const wrapper = await mountOverview(repository);
     await flushPromises();
 
     const cards = wrapper.findAll('.v-card');
     expect(cards).toHaveLength(3);
     expect(cards[2]?.text()).toContain('Теплица');
+    expect(cards[2]?.text()).toContain('Пустынь, Россия');
+    expect(cards[2]?.text()).not.toContain(', ,');
     expect(cards[2]?.text()).toContain('Погода пока недоступна');
     expect(cards[2]?.text()).not.toContain('°C');
   });

@@ -4,6 +4,7 @@ import PlantListItem from '~/modules/plots/plot-details/components/PlantListItem
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
 import { categoryIcon, cultureCategoryOrder } from '~/modules/plots/plants';
 import { formatTemperature, weatherIcon } from '~/modules/plots/weather';
+import { formatPlotLocation } from '~/shared/plot-location';
 
 const AUTO_PAGE_LIMIT = 3;
 
@@ -103,8 +104,8 @@ async function onLoadMore(
       </h1>
     </div>
 
-    <p class="text-body-2 text-blue-grey-darken-2 mb-2">
-      {{ store.plot.locationLabel }}
+    <p class="plot-details-location text-body-2 text-blue-grey-darken-2 mb-2">
+      {{ formatPlotLocation(store.plot.location) }}
     </p>
 
     <div class="d-flex align-center ga-2 mb-4 text-blue-grey-darken-4">
@@ -204,5 +205,9 @@ async function onLoadMore(
 <style scoped>
 .plot-categories :deep(.v-expansion-panel) {
   border-color: rgb(var(--v-theme-teal-lighten-3));
+}
+
+.plot-details-location {
+  overflow-wrap: anywhere;
 }
 </style>
