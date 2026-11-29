@@ -9,7 +9,7 @@
 - Новый маршрут `/plots/:plotId/edit` с предзаполненными названием и ранее выбранной локацией существующего участка.
 - Общий `PlotLocationSearch` используется для изменения локации: поиск и его состояния сохраняют поведение `add-plot-geolocation`, а изменение запроса сбрасывает прежний выбор до нового подтверждения.
 - Детальный экран получает рабочее действие редактирования; после сохранения пользователь возвращается на `/plots/:plotId`, а новые название и подпись локации отображаются там и в карточке на `/garden` без полной перезагрузки.
-- В `GardenRepository` добавляется `updatePlot` с полным `PlotLocation`, валидацией, независимыми снимками и согласованными последующими чтениями.
+- В `GardenRepository` добавляется `updatePlot` с полным `PlotLocation`, включая `administrativePath` из `AdministrativeArea`, валидацией, глубоко независимыми снимками и согласованными последующими чтениями.
 - Ошибка сохранения отображается через общий механизм уведомлений без локального `hasUpdateError`; ошибки загрузки формы и `not found` остаются контекстными состояниями страницы.
 - Внешние запросы к Open-Meteo или Weather API, изменение погодной модели и агрономические рекомендации НЕ входят в изменение.
 - Удаление участка НЕ входит и выполняется следующим `delete-plot`, который добавит рабочее действие внутрь этой формы. До него форма не показывает неработающую кнопку удаления.
@@ -29,7 +29,7 @@
 
 - Новый код: `app/pages/plots/[plotId]/edit.vue`, форма в `app/modules/plots/plot-edit/`, ключи `pages.editPlot` и `notifications.errors.updatePlot` в `app/i18n/locales/ru.json`.
 - Изменяемый код: `app/domain/garden.ts`, `app/data/mock-garden-repository.ts`, `app/modules/plots/garden/store.ts`, `PlotDetailsContent.vue` и связанные компоненты.
-- Переиспользуются `PlotLocation`, `PlotLocationSearch.vue`, `formatPlotLocation` и общий error-notifications store из завершённого `add-plot-geolocation`; собственный поиск внутри `plot-edit` не создаётся.
+- Переиспользуются `PlotLocation`, `AdministrativeArea`, `PlotLocationSearch.vue`, `formatPlotLocation` и общий error-notifications store из завершённого `add-plot-geolocation`; собственный поиск или модель административной иерархии внутри `plot-edit` не создаются.
 - Тесты: repository-тесты обновления, store-тесты обзора, компонентные тесты формы и детального экрана.
 - Новые зависимости и внешние системы не затрагиваются; mock-изменения остаются в памяти экземпляра репозитория.
 - Применяется строго после завершения и архивирования `add-plot-geolocation`, до `delete-plot`; продуктово не зависит от `edit-plant`.
