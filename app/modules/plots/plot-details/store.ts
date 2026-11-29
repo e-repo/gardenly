@@ -5,6 +5,7 @@ import type {
   NewPlantInput,
   Plant,
   PlantCategorySummary,
+  PlantsPage,
   Plot,
   WeatherForecast,
 } from '~/domain/garden';
@@ -18,6 +19,46 @@ export interface CategoryPlantsState {
   isLoading: boolean;
   hasLoadError: boolean;
   loaded: boolean;
+}
+
+function createLoadingCategoryState(
+  current: CategoryPlantsState | undefined,
+): CategoryPlantsState {
+  return {
+    plants: current?.plants ?? [],
+    nextPageToken: current?.nextPageToken,
+    isLoading: true,
+    hasLoadError: false,
+    loaded: current?.loaded ?? false,
+  };
+}
+
+function createLoadedCategoryState(
+  current: CategoryPlantsState | undefined,
+  page: PlantsPage,
+): CategoryPlantsState {
+  return {
+    plants:
+      current?.loaded === true
+        ? [...current.plants, ...page.plants]
+        : page.plants,
+    nextPageToken: page.nextPageToken,
+    isLoading: false,
+    hasLoadError: false,
+    loaded: true,
+  };
+}
+
+function createFailedCategoryState(
+  current: CategoryPlantsState | undefined,
+): CategoryPlantsState {
+  return {
+    plants: current?.plants ?? [],
+    nextPageToken: current?.nextPageToken,
+    isLoading: false,
+    hasLoadError: true,
+    loaded: current?.loaded ?? false,
+  };
 }
 
 export const usePlotDetailsStore = defineStore('plot-details', () => {
@@ -91,13 +132,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     const repository = useGardenRepository();
     const current = categoryPlants.value[category];
 
-    setCategoryPlants(category, {
-      plants: current?.plants ?? [],
-      nextPageToken: current?.nextPageToken,
-      isLoading: true,
-      hasLoadError: false,
-      loaded: current?.loaded ?? false,
-    });
+    setCategoryPlants(category, createLoadingCategoryState(current));
 
     try {
       const page = await repository.getPlantsByPlotCategory(
@@ -106,25 +141,10 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
         { pageToken: current?.loaded ? current.nextPageToken : undefined },
       );
 
-      setCategoryPlants(category, {
-        plants:
-          current?.loaded === true
-            ? [...current.plants, ...page.plants]
-            : page.plants,
-        nextPageToken: page.nextPageToken,
-        isLoading: false,
-        hasLoadError: false,
-        loaded: true,
-      });
+      setCategoryPlants(category, createLoadedCategoryState(current, page));
     } catch (error) {
       console.error('Не удалось загрузить посадки категории', error);
-      setCategoryPlants(category, {
-        plants: current?.plants ?? [],
-        nextPageToken: current?.nextPageToken,
-        isLoading: false,
-        hasLoadError: true,
-        loaded: current?.loaded ?? false,
-      });
+      setCategoryPlants(category, createFailedCategoryState(current));
     }
   }
 

@@ -64,6 +64,50 @@ function onCultureChange(): void {
   varietyError.value = '';
 }
 
+function validateCultureAndVariety(): void {
+  cultureError.value = cultureId.value
+    ? ''
+    : t('pages.newPlant.cultureRequired');
+  varietyError.value = variety.value ? '' : t('pages.newPlant.varietyRequired');
+}
+
+function validateQuantity(normalizedQuantity: number): void {
+  quantityError.value =
+    Number.isInteger(normalizedQuantity) && normalizedQuantity >= 1
+      ? ''
+      : t('pages.newPlant.quantityError');
+}
+
+function validatePlantedYear(normalizedYear: number | undefined): void {
+  if (normalizedYear === undefined) {
+    plantedYearError.value = t('pages.newPlant.plantedYearRequired');
+    return;
+  }
+
+  plantedYearError.value =
+    Number.isInteger(normalizedYear) && normalizedYear <= currentYear
+      ? ''
+      : t('pages.newPlant.plantedYearError');
+}
+
+function validateCustomName(normalizedCustomName: string): void {
+  customNameError.value =
+    normalizedCustomName === '' ||
+    (normalizedCustomName.length >= 3 && normalizedCustomName.length <= 200)
+      ? ''
+      : t('pages.newPlant.customNameError');
+}
+
+function hasValidationErrors(): boolean {
+  return Boolean(
+    cultureError.value ||
+    varietyError.value ||
+    quantityError.value ||
+    plantedYearError.value ||
+    customNameError.value,
+  );
+}
+
 async function submit(): Promise<void> {
   const normalizedQuantity =
     quantity.value.trim() === '' ? 1 : Number(quantity.value);
@@ -71,35 +115,16 @@ async function submit(): Promise<void> {
     plantedYear.value.trim() === '' ? undefined : Number(plantedYear.value);
   const normalizedCustomName = customName.value.trim();
 
-  cultureError.value = cultureId.value
-    ? ''
-    : t('pages.newPlant.cultureRequired');
-  varietyError.value = variety.value ? '' : t('pages.newPlant.varietyRequired');
-  quantityError.value =
-    Number.isInteger(normalizedQuantity) && normalizedQuantity >= 1
-      ? ''
-      : t('pages.newPlant.quantityError');
-  plantedYearError.value =
-    normalizedYear === undefined
-      ? t('pages.newPlant.plantedYearRequired')
-      : Number.isInteger(normalizedYear) && normalizedYear <= currentYear
-        ? ''
-        : t('pages.newPlant.plantedYearError');
-  customNameError.value =
-    normalizedCustomName === '' ||
-    (normalizedCustomName.length >= 3 && normalizedCustomName.length <= 200)
-      ? ''
-      : t('pages.newPlant.customNameError');
+  validateCultureAndVariety();
+  validateQuantity(normalizedQuantity);
+  validatePlantedYear(normalizedYear);
+  validateCustomName(normalizedCustomName);
 
   if (
     !cultureId.value ||
     !variety.value ||
     normalizedYear === undefined ||
-    cultureError.value ||
-    varietyError.value ||
-    quantityError.value ||
-    plantedYearError.value ||
-    customNameError.value
+    hasValidationErrors()
   ) {
     return;
   }

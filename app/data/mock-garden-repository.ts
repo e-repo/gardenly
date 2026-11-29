@@ -1,4 +1,5 @@
 import type {
+  AdministrativeArea,
   CareEvent,
   Culture,
   CultureCategory,
@@ -36,47 +37,132 @@ const cultureNameById = new Map(
 
 const DEFAULT_PLANTS_PAGE_SIZE = 10;
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && Boolean(value.trim());
+}
+
+function isValidGeonameId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function isValidCoordinate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function hasValidLocationIdentity(candidate: Partial<PlotLocation>): boolean {
+  return (
+    isValidGeonameId(candidate.geonameId) &&
+    isNonEmptyString(candidate.name) &&
+    isNonEmptyString(candidate.country) &&
+    isNonEmptyString(candidate.countryCode)
+  );
+}
+
+function hasValidLocationPosition(candidate: Partial<PlotLocation>): boolean {
+  return (
+    isValidCoordinate(candidate.latitude) &&
+    isValidCoordinate(candidate.longitude) &&
+    isNonEmptyString(candidate.timezone)
+  );
+}
+
+function isValidAdministrativeArea(
+  area: AdministrativeArea,
+  index: number,
+  administrativePath: AdministrativeArea[],
+): boolean {
+  const previousArea = administrativePath[index - 1];
+
+  return (
+    isNonEmptyString(area.name) &&
+    Number.isInteger(area.level) &&
+    area.level > 0 &&
+    ['region', 'district', 'other', null].includes(area.kind) &&
+    (index === 0 ||
+      (previousArea !== undefined && area.level > previousArea.level))
+  );
+}
+
 function isValidPlotLocation(location: unknown): location is PlotLocation {
   if (!location || typeof location !== 'object') {
     return false;
   }
 
   const candidate = location as Partial<PlotLocation>;
-  if (
-    typeof candidate.geonameId !== 'number' ||
-    !Number.isInteger(candidate.geonameId) ||
-    candidate.geonameId <= 0 ||
-    typeof candidate.name !== 'string' ||
-    !candidate.name.trim() ||
-    typeof candidate.country !== 'string' ||
-    !candidate.country.trim() ||
-    typeof candidate.countryCode !== 'string' ||
-    !candidate.countryCode.trim() ||
-    typeof candidate.latitude !== 'number' ||
-    !Number.isFinite(candidate.latitude) ||
-    typeof candidate.longitude !== 'number' ||
-    !Number.isFinite(candidate.longitude) ||
-    typeof candidate.timezone !== 'string' ||
-    !candidate.timezone.trim() ||
-    !Array.isArray(candidate.administrativePath)
-  ) {
-    return false;
+  return (
+    hasValidLocationIdentity(candidate) &&
+    hasValidLocationPosition(candidate) &&
+    Array.isArray(candidate.administrativePath) &&
+    candidate.administrativePath.every(isValidAdministrativeArea)
+  );
+}
+
+interface NormalizedNewPlantInput {
+  plotId: string;
+  cultureId: string;
+  variety: string | undefined;
+  customName: string | undefined;
+  plantedYear: number | undefined;
+  locationNote: string | undefined;
+  quantity: number;
+}
+
+function normalizePlantInput(input: NewPlantInput): NormalizedNewPlantInput {
+  const runtimeInput: Partial<NewPlantInput> = input;
+
+  return {
+    plotId: input.plotId.trim(),
+    cultureId: input.cultureId.trim(),
+    variety: runtimeInput.variety?.trim() || undefined,
+    customName: input.customName?.trim() || undefined,
+    plantedYear: runtimeInput.plantedYear,
+    locationNote: input.locationNote?.trim() || undefined,
+    quantity: input.quantity ?? 1,
+  };
+}
+
+function getPlantVarietyError(
+  variety: string | undefined,
+  culture: Culture,
+): Error | null {
+  if (!variety) {
+    return new Error('Сорт обязателен');
+  }
+  if (!culture.commonVarieties.includes(variety)) {
+    return new Error('Сорт не входит в каталог культуры');
   }
 
-  const administrativePath = candidate.administrativePath;
-  return administrativePath.every((area, index) => {
-    const previousArea = administrativePath[index - 1];
+  return null;
+}
 
-    return (
-      typeof area.name === 'string' &&
-      Boolean(area.name.trim()) &&
-      Number.isInteger(area.level) &&
-      area.level > 0 &&
-      ['region', 'district', 'other', null].includes(area.kind) &&
-      (index === 0 ||
-        (previousArea !== undefined && area.level > previousArea.level))
+function getPlantQuantityError(quantity: number): Error | null {
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    return new Error('Количество должно быть целым числом не меньше 1');
+  }
+
+  return null;
+}
+
+function getPlantedYearError(plantedYear: number | undefined): Error | null {
+  if (
+    plantedYear === undefined ||
+    !Number.isInteger(plantedYear) ||
+    plantedYear > new Date().getFullYear()
+  ) {
+    return new Error('Год посадки некорректен');
+  }
+
+  return null;
+}
+
+function getCustomNameError(customName: string | undefined): Error | null {
+  if (customName && (customName.length < 3 || customName.length > 200)) {
+    return new Error(
+      'Пользовательское название должно содержать от 3 до 200 символов',
     );
-  });
+  }
+
+  return null;
 }
 
 export class MockGardenRepository implements GardenRepository {
@@ -127,55 +213,37 @@ export class MockGardenRepository implements GardenRepository {
   }
 
   createPlant(input: NewPlantInput): Promise<Plant> {
-    const runtimeInput: Partial<NewPlantInput> = input;
-    const plotId = input.plotId.trim();
-    const cultureId = input.cultureId.trim();
-    const variety = runtimeInput.variety?.trim() || undefined;
-    const customName = input.customName?.trim() || undefined;
-    const locationNote = input.locationNote?.trim() || undefined;
-    const quantity = input.quantity ?? 1;
-    const plot = this.plots.find((candidate) => candidate.id === plotId);
-    const culture = cultures.find((candidate) => candidate.id === cultureId);
+    const normalized = normalizePlantInput(input);
+    const plot = this.plots.find(
+      (candidate) => candidate.id === normalized.plotId,
+    );
+    const culture = cultures.find(
+      (candidate) => candidate.id === normalized.cultureId,
+    );
 
     if (!plot || !culture) {
       return Promise.reject(new Error('Участок или культура не найдены'));
     }
-    if (!variety) {
-      return Promise.reject(new Error('Сорт обязателен'));
-    }
-    if (!culture.commonVarieties.includes(variety)) {
-      return Promise.reject(new Error('Сорт не входит в каталог культуры'));
-    }
-    if (!Number.isInteger(quantity) || quantity < 1) {
-      return Promise.reject(
-        new Error('Количество должно быть целым числом не меньше 1'),
-      );
-    }
-    if (
-      runtimeInput.plantedYear === undefined ||
-      !Number.isInteger(runtimeInput.plantedYear) ||
-      runtimeInput.plantedYear > new Date().getFullYear()
-    ) {
-      return Promise.reject(new Error('Год посадки некорректен'));
-    }
-    if (customName && (customName.length < 3 || customName.length > 200)) {
-      return Promise.reject(
-        new Error(
-          'Пользовательское название должно содержать от 3 до 200 символов',
-        ),
-      );
+
+    const validationError =
+      getPlantVarietyError(normalized.variety, culture) ??
+      getPlantQuantityError(normalized.quantity) ??
+      getPlantedYearError(normalized.plantedYear) ??
+      getCustomNameError(normalized.customName);
+    if (validationError) {
+      return Promise.reject(validationError);
     }
 
     this.plantCounter += 1;
     const plant: Plant = {
       id: `plant-${String(this.plantCounter)}`,
-      plotId,
-      cultureId,
-      variety,
-      customName,
-      plantedYear: runtimeInput.plantedYear,
-      locationNote,
-      quantity,
+      plotId: normalized.plotId,
+      cultureId: normalized.cultureId,
+      variety: normalized.variety,
+      customName: normalized.customName,
+      plantedYear: normalized.plantedYear,
+      locationNote: normalized.locationNote,
+      quantity: normalized.quantity,
       createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     };
     this.plants.push(plant);

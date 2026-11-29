@@ -31,5 +31,12 @@ export default withNuxt(
       },
     },
   },
+  {
+    files: ['**/*.{js,mjs,cjs,ts,vue}'],
+    rules: {
+      complexity: ['error', { max: 10, variant: 'modified' }],
+      'max-depth': ['error', { max: 3 }],
+    },
+  },
   eslintConfigPrettier,
 );
