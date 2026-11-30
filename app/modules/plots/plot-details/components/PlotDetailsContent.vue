@@ -91,7 +91,7 @@ async function onLoadMore(
 
 <template>
   <div v-if="store.plot">
-    <div class="d-flex align-center ga-2 mb-2">
+    <div class="d-flex align-start ga-2">
       <v-btn
         icon="mdi-arrow-left"
         to="/garden"
@@ -99,11 +99,11 @@ async function onLoadMore(
         color="blue-grey-darken-2"
         :aria-label="$t('pages.plotDetails.back')"
       />
-      <h1
-        class="plot-details-title text-h5 font-weight-medium text-blue-grey-darken-4 mb-0 flex-grow-1"
-      >
-        {{ store.plot.name }}
-      </h1>
+      <div class="plot-details-title flex-grow-1">
+        <h1 class="text-h5 pb-5">
+          {{ store.plot.name }}
+        </h1>
+      </div>
       <v-btn
         icon="mdi-pencil-outline"
         :to="`/plots/${store.plot.id}/edit`"

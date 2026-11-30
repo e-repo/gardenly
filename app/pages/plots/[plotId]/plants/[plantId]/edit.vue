@@ -9,7 +9,7 @@ const plantId = computed(() => String(route.params.plantId));
 
 <template>
   <div>
-    <h1 class="text-h4 font-weight-medium text-blue-grey-darken-4 mb-5">
+    <h1 class="text-h5 pb-5">
       {{ $t('pages.editPlant.title') }}
     </h1>
     <PlantEditForm :key="route.path" :plot-id="plotId" :plant-id="plantId" />
