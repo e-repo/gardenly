@@ -14,6 +14,7 @@ import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const createPlantErrorKey = 'notifications.errors.createPlant';
 const updatePlantErrorKey = 'notifications.errors.updatePlant';
+const deletePlantErrorKey = 'notifications.errors.deletePlant';
 
 export interface CategoryPlantsState {
   plants: Plant[];
@@ -77,6 +78,8 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
   const isCreating = ref(false);
   const isUpdating = shallowRef(false);
   const hasUpdateError = shallowRef(false);
+  const isDeleting = shallowRef(false);
+  const hasDeleteError = shallowRef(false);
 
   const isNotFound = computed(
     () =>
@@ -231,7 +234,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     id: string,
     input: UpdatePlantInput,
   ): Promise<boolean> {
-    if (isUpdating.value) {
+    if (isUpdating.value || isDeleting.value) {
       return false;
     }
 
@@ -258,6 +261,50 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     }
   }
 
+  function removeFromCachedCategory(plant: Plant): void {
+    const category = cultureById.value[plant.cultureId]?.category;
+    if (loadedPlotId.value !== plant.plotId || !category) {
+      return;
+    }
+
+    const summary = categorySummaries.value.find(
+      (candidate) => candidate.category === category,
+    );
+    if (summary?.count === 1) {
+      categorySummaries.value = categorySummaries.value.filter(
+        (candidate) => candidate.category !== category,
+      );
+    } else if (summary) {
+      summary.count -= 1;
+    }
+    invalidateCategory(category);
+  }
+
+  async function deletePlant(plant: Plant): Promise<boolean> {
+    if (isDeleting.value || isUpdating.value) {
+      return false;
+    }
+
+    const repository = useGardenRepository();
+    const errorNotifications = useErrorNotificationsStore();
+    isDeleting.value = true;
+    hasDeleteError.value = false;
+
+    try {
+      await repository.deletePlant(plant.id);
+      removeFromCachedCategory(plant);
+      errorNotifications.clearError(deletePlantErrorKey);
+      return true;
+    } catch (error) {
+      console.error('Не удалось удалить посадку', error);
+      hasDeleteError.value = true;
+      errorNotifications.showError(deletePlantErrorKey);
+      return false;
+    } finally {
+      isDeleting.value = false;
+    }
+  }
+
   return {
     plot,
     categorySummaries,
@@ -270,10 +317,13 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     isCreating,
     isUpdating,
     hasUpdateError,
+    isDeleting,
+    hasDeleteError,
     loadPlotDetails,
     loadCategory,
     loadMorePlants,
     createPlant,
     updatePlant,
+    deletePlant,
   };
 });

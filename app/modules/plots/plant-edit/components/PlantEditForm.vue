@@ -11,9 +11,12 @@ const store = usePlotDetailsStore();
 
 type LoadState =
   | { status: 'loading' | 'error' | 'not-found' }
-  | { status: 'ready'; plotName: string; culture: Culture };
+  | { status: 'ready'; plotName: string; culture: Culture; plant: Plant };
 
 const state = shallowRef<LoadState>({ status: 'loading' });
+const showDeleteDialog = shallowRef(false);
+const deleteTitleId = useId();
+const deleteDescriptionId = useId();
 const draft = reactive({
   variety: '',
   plantedYear: '',
@@ -29,6 +32,20 @@ const errors = reactive({
 });
 const currentYear = new Date().getFullYear();
 const detailsRoute = computed(() => `/plots/${encodeURIComponent(plotId)}`);
+const isMutating = computed(() => store.isUpdating || store.isDeleting);
+const isSaveBlocked = computed(
+  () => isMutating.value || showDeleteDialog.value,
+);
+const plantName = computed(() => {
+  if (state.value.status !== 'ready') {
+    return '';
+  }
+
+  const { plant, culture } = state.value;
+  return (
+    plant.customName || [culture.name, plant.variety].filter(Boolean).join(' ')
+  );
+});
 const varietyOptions = computed(() => [
   { title: t('pages.editPlant.noVariety'), value: '' },
   ...(state.value.status === 'ready'
@@ -69,7 +86,7 @@ onMounted(async () => {
       throw new Error('Культура не найдена');
     }
     fillDraft(plant);
-    state.value = { status: 'ready', plotName: plot.name, culture };
+    state.value = { status: 'ready', plotName: plot.name, culture, plant };
   } catch (error) {
     if (isActive) {
       console.error('Не удалось загрузить данные посадки', error);
@@ -103,7 +120,7 @@ function validate(input: UpdatePlantInput, culture: Culture): boolean {
 }
 
 async function submit(): Promise<void> {
-  if (store.isUpdating || state.value.status !== 'ready') {
+  if (isSaveBlocked.value || state.value.status !== 'ready') {
     return;
   }
   const year = draft.plantedYear.trim();
@@ -120,6 +137,22 @@ async function submit(): Promise<void> {
 
   const updated = await store.updatePlant(plantId, input);
   if (updated && isActive) {
+    await router.push(detailsRoute.value);
+  }
+}
+
+async function confirmDelete(): Promise<void> {
+  if (
+    !showDeleteDialog.value ||
+    isMutating.value ||
+    state.value.status !== 'ready'
+  ) {
+    return;
+  }
+
+  const deleted = await store.deletePlant(state.value.plant);
+  if (deleted && isActive) {
+    showDeleteDialog.value = false;
     await router.push(detailsRoute.value);
   }
 }
@@ -213,7 +246,7 @@ async function cancel(): Promise<void> {
         color="primary"
         :min-height="44"
         :loading="store.isUpdating"
-        :disabled="store.isUpdating"
+        :disabled="isSaveBlocked"
         class="mb-2"
       >
         {{ $t('pages.editPlant.submit') }}
@@ -224,11 +257,61 @@ async function cancel(): Promise<void> {
         variant="text"
         color="blue-grey-darken-2"
         :min-height="44"
-        :disabled="store.isUpdating"
+        :disabled="isMutating"
         @click="cancel"
       >
         {{ $t('pages.editPlant.cancel') }}
       </v-btn>
+
+      <v-dialog
+        v-model="showDeleteDialog"
+        :aria-labelledby="deleteTitleId"
+        :aria-describedby="deleteDescriptionId"
+        :persistent="store.isDeleting"
+        max-width="440"
+      >
+        <template #activator="{ props }">
+          <v-btn
+            v-bind="props"
+            type="button"
+            block
+            color="error"
+            variant="outlined"
+            :min-height="44"
+            :disabled="isMutating"
+            class="mt-4"
+          >
+            {{ $t('pages.editPlant.delete.action') }}
+          </v-btn>
+        </template>
+
+        <v-card>
+          <v-card-title :id="deleteTitleId" class="text-wrap">
+            {{ $t('pages.editPlant.delete.title') }}
+          </v-card-title>
+          <v-card-text :id="deleteDescriptionId" class="plant-context">
+            {{ $t('pages.editPlant.delete.description', { name: plantName }) }}
+          </v-card-text>
+          <v-card-actions class="flex-wrap">
+            <v-btn
+              :min-height="44"
+              :disabled="store.isDeleting"
+              @click="showDeleteDialog = false"
+            >
+              {{ $t('pages.editPlant.cancel') }}
+            </v-btn>
+            <v-btn
+              color="error"
+              :min-height="44"
+              :loading="store.isDeleting"
+              :disabled="isMutating"
+              @click="confirmDelete"
+            >
+              {{ $t('pages.editPlant.delete.confirm') }}
+            </v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
     </form>
   </div>
 </template>

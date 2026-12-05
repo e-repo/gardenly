@@ -129,6 +129,7 @@ export interface GardenRepository {
   getPlant(id: string): Promise<Plant | null>;
   createPlant(input: NewPlantInput): Promise<Plant>;
   updatePlant(id: string, input: UpdatePlantInput): Promise<Plant>;
+  deletePlant(id: string): Promise<void>;
   getPlantCategorySummaries(plotId: string): Promise<PlantCategorySummary[]>;
   getPlantsByPlotCategory(
     plotId: string,

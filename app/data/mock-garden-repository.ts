@@ -293,6 +293,16 @@ export class MockGardenRepository implements GardenRepository {
     return Promise.resolve(structuredClone(plant));
   }
 
+  deletePlant(id: string): Promise<void> {
+    const index = this.plants.findIndex((plant) => plant.id === id);
+    if (index === -1) {
+      return Promise.reject(new Error('Посадка не найдена'));
+    }
+
+    this.plants.splice(index, 1);
+    return Promise.resolve();
+  }
+
   getPlantCategorySummaries(plotId: string): Promise<PlantCategorySummary[]> {
     const countByCategory = new Map<CultureCategory, number>();
 

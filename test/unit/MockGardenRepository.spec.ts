@@ -909,3 +909,83 @@ describe('MockGardenRepository updatePlant', () => {
     },
   );
 });
+
+describe('MockGardenRepository deletePlant', () => {
+  it('removes the plant from reads and preserves the history that refers to it', async () => {
+    const repository = createRepository();
+    const id = 'cherry-molodezhnaya';
+    const firstPage = await repository.getPlantsByPlotCategory(
+      'dacha',
+      'fruit-berry',
+      { pageSize: 100 },
+    );
+    const history = await repository.getCareEvents('dacha');
+    expect(firstPage.plants.some((plant) => plant.id === id)).toBe(true);
+    expect(history.some((event) => event.plantId === id)).toBe(true);
+
+    await repository.deletePlant(id);
+
+    await expect(repository.getPlant(id)).resolves.toBeNull();
+    await expect(
+      repository.getPlantsByPlotCategory('dacha', 'fruit-berry', {
+        pageSize: 100,
+      }),
+    ).resolves.toEqual({
+      plants: firstPage.plants.filter((plant) => plant.id !== id),
+    });
+    await expect(
+      repository.getPlantCategorySummaries('dacha'),
+    ).resolves.toContainEqual({ category: 'fruit-berry', count: 31 });
+    await expect(repository.getCareEvents('dacha')).resolves.toEqual(history);
+  });
+
+  it('drops an empty category and leaves other categories and plots intact', async () => {
+    const repository = createRepository();
+    const homePlant = await repository.createPlant({
+      plotId: 'home',
+      cultureId: 'rose',
+      variety: 'Фламентанц',
+      plantedYear: 2020,
+    });
+    const summaries = await repository.getPlantCategorySummaries('dacha');
+
+    await repository.deletePlant('rose-flamentants');
+
+    await expect(
+      repository.getPlantCategorySummaries('dacha'),
+    ).resolves.toEqual(
+      summaries.filter(({ category }) => category !== 'flower'),
+    );
+    await expect(
+      repository.getPlantsByPlotCategory('dacha', 'flower'),
+    ).resolves.toEqual({ plants: [] });
+    await expect(
+      repository.getPlantsByPlotCategory('home', 'flower'),
+    ).resolves.toEqual({ plants: [homePlant] });
+    await expect(repository.getPlantCategorySummaries('home')).resolves.toEqual(
+      [{ category: 'flower', count: 1 }],
+    );
+  });
+
+  it('rejects unknown and already removed identifiers without changing reads', async () => {
+    const repository = createRepository();
+    const id = 'apple-antonovka';
+    await repository.deletePlant(id);
+    const summaries = await repository.getPlantCategorySummaries('dacha');
+    const page = await repository.getPlantsByPlotCategory(
+      'dacha',
+      'fruit-berry',
+    );
+    const history = await repository.getCareEvents('dacha');
+
+    await expect(repository.deletePlant('missing-plant')).rejects.toThrow();
+    await expect(repository.deletePlant(id)).rejects.toThrow();
+    await expect(
+      repository.getPlantCategorySummaries('dacha'),
+    ).resolves.toEqual(summaries);
+    await expect(
+      repository.getPlantsByPlotCategory('dacha', 'fruit-berry'),
+    ).resolves.toEqual(page);
+    await expect(repository.getCareEvents('dacha')).resolves.toEqual(history);
+  });
+});

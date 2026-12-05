@@ -429,3 +429,127 @@ describe('plot details store updatePlant', () => {
     expect(store.categoryPlants['fruit-berry']).toBeUndefined();
   });
 });
+
+describe('plot details store deletePlant', () => {
+  const plant: Plant = {
+    id: 'cherry-molodezhnaya',
+    plotId: 'dacha',
+    cultureId: 'cherry',
+    quantity: 1,
+    createdAt: '2026-01-01T00:00:00Z',
+  };
+
+  it('decrements the count and reloads the affected category from the first page', async () => {
+    const repository = new MockGardenRepository();
+    useRepository(repository);
+    const readPage = vi.spyOn(repository, 'getPlantsByPlotCategory');
+    const store = usePlotDetailsStore();
+    await store.loadPlotDetails('dacha');
+    await store.loadCategory('fruit-berry');
+    await store.loadMorePlants('fruit-berry');
+    await store.loadCategory('flower');
+    const flowers = store.categoryPlants.flower;
+
+    await expect(store.deletePlant(plant)).resolves.toBe(true);
+
+    expect(store.categorySummaries).toContainEqual({
+      category: 'fruit-berry',
+      count: 31,
+    });
+    expect(store.categoryPlants.flower).toBe(flowers);
+    expect(store.categoryPlants['fruit-berry']).toBeUndefined();
+    await store.loadCategory('fruit-berry');
+    expect(readPage).toHaveBeenLastCalledWith('dacha', 'fruit-berry', {
+      pageToken: undefined,
+    });
+    expect(
+      store.categoryPlants['fruit-berry']?.plants.some(
+        ({ id }) => id === plant.id,
+      ),
+    ).toBe(false);
+  });
+
+  it('removes the category when the last plant on the plot is deleted', async () => {
+    const repository = new MockGardenRepository();
+    const rose = await repository.createPlant({
+      plotId: 'home',
+      cultureId: 'rose',
+      variety: 'Фламентанц',
+      plantedYear: 2020,
+    });
+    useRepository(repository);
+    const store = usePlotDetailsStore();
+    await store.loadPlotDetails('home');
+    await store.loadCategory('flower');
+
+    await expect(store.deletePlant(rose)).resolves.toBe(true);
+
+    expect(store.categorySummaries).toEqual([]);
+    expect(store.categoryPlants.flower).toBeUndefined();
+  });
+
+  it('keeps cached plants and counts after failure and clears the error on retry', async () => {
+    const repository = new MockGardenRepository();
+    vi.spyOn(repository, 'deletePlant').mockRejectedValueOnce(
+      new Error('fail'),
+    );
+    useRepository(repository);
+    const store = usePlotDetailsStore();
+    const notifications = useErrorNotificationsStore();
+    await store.loadPlotDetails('dacha');
+    await store.loadCategory('fruit-berry');
+    const category = store.categoryPlants['fruit-berry'];
+    const summaries = structuredClone(toRaw(store.categorySummaries));
+
+    await expect(store.deletePlant(plant)).resolves.toBe(false);
+
+    expect(store.isDeleting).toBe(false);
+    expect(store.hasDeleteError).toBe(true);
+    expect(store.categoryPlants['fruit-berry']).toBe(category);
+    expect(store.categorySummaries).toEqual(summaries);
+    expect(notifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.deletePlant',
+    );
+
+    await expect(store.deletePlant(plant)).resolves.toBe(true);
+    expect(store.hasDeleteError).toBe(false);
+    expect(notifications.currentNotification).toBeNull();
+  });
+
+  it('blocks repeat deletion and saves while deleting, and leaves another plot intact', async () => {
+    const repository = new MockGardenRepository();
+    const removePlant = repository.deletePlant.bind(repository);
+    const pending = Promise.withResolvers<undefined>();
+    const remove = vi
+      .spyOn(repository, 'deletePlant')
+      .mockReturnValueOnce(pending.promise);
+    const update = vi.spyOn(repository, 'updatePlant');
+    useRepository(repository);
+    const store = usePlotDetailsStore();
+    const rose = await repository.createPlant({
+      plotId: 'home',
+      cultureId: 'rose',
+      variety: 'Фламентанц',
+      plantedYear: 2020,
+    });
+    await store.loadPlotDetails('dacha');
+
+    const first = store.deletePlant(rose);
+
+    expect(store.isDeleting).toBe(true);
+    await expect(store.deletePlant(rose)).resolves.toBe(false);
+    await expect(store.updatePlant(rose.id, { quantity: 2 })).resolves.toBe(
+      false,
+    );
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    await removePlant(rose.id);
+    pending.resolve(undefined);
+    await expect(first).resolves.toBe(true);
+    expect(store.isDeleting).toBe(false);
+    expect(store.categorySummaries).toContainEqual({
+      category: 'flower',
+      count: 1,
+    });
+  });
+});
