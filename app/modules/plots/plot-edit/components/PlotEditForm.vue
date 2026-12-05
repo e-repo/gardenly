@@ -16,7 +16,16 @@ const name = shallowRef('');
 const selectedLocation = shallowRef<PlotLocation | null>(null);
 const nameError = shallowRef('');
 const locationError = shallowRef('');
+const showDeleteDialog = shallowRef(false);
+const deleteTitleId = useId();
+const deleteDescriptionId = useId();
+const isMutating = computed(() => store.isUpdating || store.isDeleting);
 const detailsRoute = computed(() => `/plots/${plotId}`);
+let isActive = true;
+
+onScopeDispose(() => {
+  isActive = false;
+});
 
 watch(
   () => plotId,
@@ -28,6 +37,7 @@ watch(
     isLoading.value = true;
     hasLoadError.value = false;
     plot.value = null;
+    showDeleteDialog.value = false;
     name.value = '';
     selectedLocation.value = null;
     nameError.value = '';
@@ -56,7 +66,7 @@ watch(
 );
 
 async function submit(): Promise<void> {
-  if (!plot.value || store.isUpdating) {
+  if (!plot.value || isMutating.value || showDeleteDialog.value) {
     return;
   }
   const normalizedName = name.value.trim();
@@ -72,6 +82,19 @@ async function submit(): Promise<void> {
   });
   if (updated) {
     await router.push(detailsRoute.value);
+  }
+}
+
+async function confirmDelete(): Promise<void> {
+  if (!plot.value || !showDeleteDialog.value || isMutating.value) {
+    return;
+  }
+
+  const id = plot.value.id;
+  const deleted = await store.deletePlot(id);
+  if (deleted && isActive && id === plotId) {
+    showDeleteDialog.value = false;
+    await router.push('/garden');
   }
 }
 
@@ -115,17 +138,17 @@ async function cancel(): Promise<void> {
         v-model="name"
         :label="$t('pages.editPlot.nameLabel')"
         :error-messages="nameError"
-        :disabled="store.isUpdating"
+        :disabled="isMutating"
         class="mb-2"
       />
       <PlotLocationSearch
         v-model="selectedLocation"
         :label="$t('pages.editPlot.locationLabel')"
         :error-message="locationError"
-        :disabled="store.isUpdating"
+        :disabled="isMutating"
         @update:model-value="locationError = ''"
       />
-      <p v-if="selectedLocation" class="plot-edit-location text-body-2 mb-4">
+      <p v-if="selectedLocation" class="plot-edit-wrap text-body-2 mb-4">
         {{ formatPlotLocation(selectedLocation) }}
       </p>
       <v-btn
@@ -135,7 +158,7 @@ async function cancel(): Promise<void> {
         size="large"
         :min-height="44"
         :loading="store.isUpdating"
-        :disabled="store.isUpdating"
+        :disabled="isMutating || showDeleteDialog"
         class="mb-2"
       >
         {{ $t('pages.editPlot.submit') }}
@@ -146,17 +169,67 @@ async function cancel(): Promise<void> {
         variant="text"
         color="blue-grey-darken-2"
         :min-height="44"
-        :disabled="store.isUpdating"
+        :disabled="isMutating"
         @click="cancel"
       >
         {{ $t('pages.editPlot.cancel') }}
       </v-btn>
+
+      <v-dialog
+        v-model="showDeleteDialog"
+        :aria-labelledby="deleteTitleId"
+        :aria-describedby="deleteDescriptionId"
+        :persistent="store.isDeleting"
+        max-width="440"
+      >
+        <template #activator="{ props }">
+          <v-btn
+            v-bind="props"
+            type="button"
+            block
+            color="error"
+            variant="outlined"
+            :min-height="44"
+            :disabled="isMutating"
+            class="mt-4"
+          >
+            {{ $t('pages.editPlot.delete.action') }}
+          </v-btn>
+        </template>
+
+        <v-card>
+          <v-card-title :id="deleteTitleId" class="text-wrap">
+            {{ $t('pages.editPlot.delete.title') }}
+          </v-card-title>
+          <v-card-text :id="deleteDescriptionId" class="plot-edit-wrap">
+            {{ $t('pages.editPlot.delete.description', { name: plot.name }) }}
+          </v-card-text>
+          <v-card-actions class="flex-wrap">
+            <v-btn
+              :min-height="44"
+              :disabled="store.isDeleting"
+              @click="showDeleteDialog = false"
+            >
+              {{ $t('pages.editPlot.cancel') }}
+            </v-btn>
+            <v-btn
+              color="error"
+              :min-height="44"
+              :loading="store.isDeleting"
+              :disabled="isMutating"
+              @click="confirmDelete"
+            >
+              {{ $t('pages.editPlot.delete.confirm') }}
+            </v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
     </form>
   </div>
 </template>
 
 <style scoped>
-.plot-edit-location {
+.plot-edit-wrap {
   overflow-wrap: anywhere;
 }
 </style>

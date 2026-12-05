@@ -259,15 +259,119 @@ describe('plots store updatePlot', () => {
         }),
     );
     repository.updatePlot = pending;
+    const deletePlot = vi.spyOn(repository, 'deletePlot');
     useRepository(repository);
     const store = usePlotsStore();
     const input = { name: 'Сад', location: plotLocation };
     const first = store.updatePlot('dacha', input);
     expect(store.isUpdating).toBe(true);
     expect(await store.updatePlot('dacha', input)).toBe(false);
+    expect(await store.deletePlot('dacha')).toBe(false);
     expect(pending).toHaveBeenCalledTimes(1);
+    expect(deletePlot).not.toHaveBeenCalled();
     finish();
     expect(await first).toBe(true);
     expect(store.isUpdating).toBe(false);
+  });
+});
+
+describe('plots store deletePlot', () => {
+  it('removes only the requested card and weather and supports an empty garden', async () => {
+    useRepository(new MockGardenRepository());
+    const store = usePlotsStore();
+    const notifications = useErrorNotificationsStore();
+    await store.loadGarden();
+    const home = store.plots[1];
+    const homeWeather = store.weatherByPlotId['home'];
+    notifications.showError('notifications.errors.updatePlot');
+
+    expect(await store.deletePlot('dacha')).toBe(true);
+    expect(store.plots).toEqual([home]);
+    expect(store.weatherByPlotId).toEqual({ home: homeWeather });
+    expect(notifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.updatePlot',
+    );
+
+    expect(await store.deletePlot('home')).toBe(true);
+    expect(store.plots).toEqual([]);
+    expect(store.weatherByPlotId).toEqual({});
+  });
+
+  it('deletes from a direct visit and loads the remaining plots afterwards', async () => {
+    useRepository(new MockGardenRepository());
+    const store = usePlotsStore();
+
+    expect(await store.deletePlot('dacha')).toBe(true);
+    expect(store.plots).toEqual([]);
+    expect(store.weatherByPlotId).toEqual({});
+
+    await store.loadGarden();
+    expect(store.plots.map(({ id }) => id)).toEqual(['home']);
+    expect(Object.keys(store.weatherByPlotId)).toEqual(['home']);
+  });
+
+  it('keeps the overview intact on failure and clears its notification after retry', async () => {
+    const repository = new MockGardenRepository();
+    vi.spyOn(repository, 'deletePlot').mockRejectedValueOnce(
+      new Error('failure'),
+    );
+    useRepository(repository);
+    const store = usePlotsStore();
+    const notifications = useErrorNotificationsStore();
+    await store.loadGarden();
+    const plots = structuredClone(toRaw(store.plots));
+    const weather = structuredClone(toRaw(store.weatherByPlotId));
+
+    expect(await store.deletePlot('dacha')).toBe(false);
+    expect(store.isDeleting).toBe(false);
+    expect(store.plots).toEqual(plots);
+    expect(store.weatherByPlotId).toEqual(weather);
+    expect(notifications.currentNotification?.messageKey).toBe(
+      'notifications.errors.deletePlot',
+    );
+
+    expect(await store.deletePlot('dacha')).toBe(true);
+    expect(notifications.currentNotification).toBeNull();
+  });
+
+  it('blocks a duplicate request and competing save until deletion finishes', async () => {
+    const repository = new MockGardenRepository();
+    const updatePlot = vi.spyOn(repository, 'updatePlot');
+    const deletion = Promise.withResolvers<undefined>();
+    const deletePlot = vi
+      .spyOn(repository, 'deletePlot')
+      .mockReturnValueOnce(deletion.promise);
+    useRepository(repository);
+    const store = usePlotsStore();
+
+    const first = store.deletePlot('dacha');
+    expect(store.isDeleting).toBe(true);
+    expect(await store.deletePlot('dacha')).toBe(false);
+    expect(
+      await store.updatePlot('dacha', { name: 'Сад', location: plotLocation }),
+    ).toBe(false);
+    expect(deletePlot).toHaveBeenCalledTimes(1);
+    expect(updatePlot).not.toHaveBeenCalled();
+
+    deletion.resolve(undefined);
+    expect(await first).toBe(true);
+    expect(store.isDeleting).toBe(false);
+  });
+
+  it('does not restore a deleted card when an earlier overview request finishes', async () => {
+    const repository = new MockGardenRepository();
+    const snapshot = await repository.getPlots();
+    const pending = Promise.withResolvers<typeof snapshot>();
+    vi.spyOn(repository, 'getPlots').mockReturnValueOnce(pending.promise);
+    useRepository(repository);
+    const store = usePlotsStore();
+
+    const overview = store.loadGarden();
+    expect(await store.deletePlot('dacha')).toBe(true);
+    pending.resolve(snapshot);
+    await overview;
+
+    expect(store.plots.map(({ id }) => id)).toEqual(['home']);
+    expect(Object.keys(store.weatherByPlotId)).toEqual(['home']);
   });
 });

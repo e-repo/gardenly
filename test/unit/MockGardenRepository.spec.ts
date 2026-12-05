@@ -820,6 +820,109 @@ describe('MockGardenRepository updatePlot', () => {
   });
 });
 
+describe('MockGardenRepository deletePlot', () => {
+  it('removes the plot and its plant categories while preserving the other plots in order', async () => {
+    const repository = createRepository();
+    await repository.createPlot({ name: 'Новый сад', location: homeLocation });
+    const homePlant = await repository.createPlant({
+      plotId: 'home',
+      cultureId: 'rose',
+      variety: 'Фламентанц',
+      plantedYear: 2020,
+    });
+    const plots = await repository.getPlots();
+    const homeSummaries = await repository.getPlantCategorySummaries('home');
+    const categories = await repository.getPlantCategorySummaries('dacha');
+    const previousPages = await Promise.all(
+      categories.map(({ category }) =>
+        repository.getPlantsByPlotCategory('dacha', category, {
+          pageSize: 100,
+        }),
+      ),
+    );
+    const previousPlants = previousPages.flatMap(({ plants }) => plants);
+    expect(categories).toHaveLength(4);
+    expect(previousPlants).not.toHaveLength(0);
+
+    await repository.deletePlot('dacha');
+
+    await expect(repository.getPlots()).resolves.toEqual(
+      plots.filter(({ id }) => id !== 'dacha'),
+    );
+    await expect(repository.getPlot('dacha')).resolves.toBeNull();
+    await expect(
+      repository.getPlantCategorySummaries('dacha'),
+    ).resolves.toEqual([]);
+    for (const { id } of previousPlants) {
+      await expect(repository.getPlant(id)).resolves.toBeNull();
+    }
+    for (const { category } of categories) {
+      await expect(
+        repository.getPlantsByPlotCategory('dacha', category, { pageSize: 1 }),
+      ).resolves.toEqual({ plants: [] });
+    }
+    await expect(repository.getPlant(homePlant.id)).resolves.toEqual(homePlant);
+    await expect(repository.getPlantCategorySummaries('home')).resolves.toEqual(
+      homeSummaries,
+    );
+    await expect(
+      repository.getPlantsByPlotCategory('home', 'flower'),
+    ).resolves.toEqual({ plants: [homePlant] });
+  });
+
+  it('hides weather and care events for the removed plot without erasing the source history', async () => {
+    const repository = createRepository();
+    const history = await repository.getCareEvents('dacha');
+    const homeWeather = await repository.getCurrentWeather('home');
+    const homeHistory = await repository.getCareEvents('home');
+    expect(history).not.toHaveLength(0);
+    await expect(repository.getCurrentWeather('dacha')).resolves.not.toBeNull();
+
+    await repository.deletePlot('dacha');
+
+    await expect(repository.getCurrentWeather('dacha')).resolves.toBeNull();
+    await expect(repository.getCareEvents('dacha')).resolves.toEqual([]);
+    await expect(repository.getCurrentWeather('home')).resolves.toEqual(
+      homeWeather,
+    );
+    await expect(repository.getCareEvents('home')).resolves.toEqual(
+      homeHistory,
+    );
+    await expect(createRepository().getCareEvents('dacha')).resolves.toEqual(
+      history,
+    );
+  });
+
+  it('rejects unknown and already removed plot ids without changing the remaining garden', async () => {
+    const repository = createRepository();
+    await repository.deletePlot('home');
+    const plots = await repository.getPlots();
+    const summaries = await repository.getPlantCategorySummaries('dacha');
+    const page = await repository.getPlantsByPlotCategory(
+      'dacha',
+      'fruit-berry',
+    );
+    const weather = await repository.getCurrentWeather('dacha');
+    const history = await repository.getCareEvents('dacha');
+
+    await expect(repository.deletePlot('missing-plot')).rejects.toThrow();
+    await expect(repository.deletePlot('home')).rejects.toThrow();
+
+    await expect(repository.getPlots()).resolves.toEqual(plots);
+    await expect(repository.getPlot('home')).resolves.toBeNull();
+    await expect(
+      repository.getPlantCategorySummaries('dacha'),
+    ).resolves.toEqual(summaries);
+    await expect(
+      repository.getPlantsByPlotCategory('dacha', 'fruit-berry'),
+    ).resolves.toEqual(page);
+    await expect(repository.getCurrentWeather('dacha')).resolves.toEqual(
+      weather,
+    );
+    await expect(repository.getCareEvents('dacha')).resolves.toEqual(history);
+  });
+});
+
 describe('MockGardenRepository updatePlant', () => {
   it('updates editable fields and returns an independent snapshot', async () => {
     const repository = createRepository();

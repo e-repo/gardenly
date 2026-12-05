@@ -10,6 +10,7 @@ import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const createPlotErrorKey = 'notifications.errors.createPlot';
 const updatePlotErrorKey = 'notifications.errors.updatePlot';
+const deletePlotErrorKey = 'notifications.errors.deletePlot';
 
 export const usePlotsStore = defineStore('plots', () => {
   const profile = ref<UserProfile | null>(null);
@@ -19,9 +20,13 @@ export const usePlotsStore = defineStore('plots', () => {
   const hasLoadError = ref(false);
   const isCreating = ref(false);
   const isUpdating = shallowRef(false);
+  const isDeleting = shallowRef(false);
+  let activeLoadDeletions: Set<string> | undefined;
 
   async function loadGarden(): Promise<void> {
     const repository = useGardenRepository();
+    const deletedDuringLoad = new Set<string>();
+    activeLoadDeletions = deletedDuringLoad;
     isLoading.value = true;
     hasLoadError.value = false;
 
@@ -37,17 +42,28 @@ export const usePlotsStore = defineStore('plots', () => {
         ),
       );
 
-      profile.value = loadedProfile;
-      plots.value = loadedPlots;
-      weatherByPlotId.value = Object.fromEntries(weatherEntries);
+      if (activeLoadDeletions === deletedDuringLoad) {
+        profile.value = loadedProfile;
+        plots.value = loadedPlots.filter(
+          ({ id }) => !deletedDuringLoad.has(id),
+        );
+        weatherByPlotId.value = Object.fromEntries(
+          weatherEntries.filter(([id]) => !deletedDuringLoad.has(id)),
+        );
+      }
     } catch (error) {
-      console.error('Не удалось загрузить сад', error);
-      profile.value = null;
-      plots.value = [];
-      weatherByPlotId.value = {};
-      hasLoadError.value = true;
+      if (activeLoadDeletions === deletedDuringLoad) {
+        console.error('Не удалось загрузить сад', error);
+        profile.value = null;
+        plots.value = [];
+        weatherByPlotId.value = {};
+        hasLoadError.value = true;
+      }
     } finally {
-      isLoading.value = false;
+      if (activeLoadDeletions === deletedDuringLoad) {
+        activeLoadDeletions = undefined;
+        isLoading.value = false;
+      }
     }
   }
 
@@ -75,7 +91,7 @@ export const usePlotsStore = defineStore('plots', () => {
     id: string,
     input: UpdatePlotInput,
   ): Promise<boolean> {
-    if (isUpdating.value) {
+    if (isUpdating.value || isDeleting.value) {
       return false;
     }
     const repository = useGardenRepository();
@@ -98,6 +114,35 @@ export const usePlotsStore = defineStore('plots', () => {
     }
   }
 
+  async function deletePlot(id: string): Promise<boolean> {
+    if (isDeleting.value || isUpdating.value) {
+      return false;
+    }
+
+    const repository = useGardenRepository();
+    const errorNotifications = useErrorNotificationsStore();
+    isDeleting.value = true;
+
+    try {
+      await repository.deletePlot(id);
+      activeLoadDeletions?.add(id);
+      plots.value = plots.value.filter((plot) => plot.id !== id);
+      weatherByPlotId.value = Object.fromEntries(
+        Object.entries(weatherByPlotId.value).filter(
+          ([plotId]) => plotId !== id,
+        ),
+      );
+      errorNotifications.clearError(deletePlotErrorKey);
+      return true;
+    } catch (error) {
+      console.error('Не удалось удалить участок', error);
+      errorNotifications.showError(deletePlotErrorKey);
+      return false;
+    } finally {
+      isDeleting.value = false;
+    }
+  }
+
   return {
     profile,
     plots,
@@ -106,8 +151,10 @@ export const usePlotsStore = defineStore('plots', () => {
     hasLoadError,
     isCreating,
     isUpdating,
+    isDeleting,
     loadGarden,
     createPlot,
     updatePlot,
+    deletePlot,
   };
 });

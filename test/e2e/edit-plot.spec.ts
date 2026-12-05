@@ -17,7 +17,6 @@ async function expectMobileLayout(page: Page) {
     expect(box?.height).toBeGreaterThanOrEqual(44);
     expect(box?.width).toBeGreaterThanOrEqual(44);
   }
-  await expect(page.getByRole('button', { name: /Удалить/ })).toHaveCount(0);
 }
 
 async function openEdit(page: Page) {

@@ -168,7 +168,7 @@ function getPlantInputError(
 
 export class MockGardenRepository implements GardenRepository {
   private readonly plots: Plot[] = structuredClone(plotsData as Plot[]);
-  private readonly plants: Plant[] = structuredClone(plantsData);
+  private plants: Plant[] = structuredClone(plantsData);
   private plotCounter = 0;
   private plantCounter = 0;
 
@@ -220,6 +220,17 @@ export class MockGardenRepository implements GardenRepository {
     };
     this.plots[index] = plot;
     return Promise.resolve(structuredClone(plot));
+  }
+
+  deletePlot(id: string): Promise<void> {
+    const index = this.plots.findIndex((plot) => plot.id === id);
+    if (index === -1) {
+      return Promise.reject(new Error('Участок не найден'));
+    }
+
+    this.plots.splice(index, 1);
+    this.plants = this.plants.filter((plant) => plant.plotId !== id);
+    return Promise.resolve();
   }
 
   private getPlotInputError(
@@ -364,12 +375,20 @@ export class MockGardenRepository implements GardenRepository {
   }
 
   getCurrentWeather(plotId: string): Promise<WeatherForecast | null> {
+    if (!this.plots.some((plot) => plot.id === plotId)) {
+      return Promise.resolve(null);
+    }
+
     const weather = weatherByPlot[plotId];
 
     return Promise.resolve(weather ? structuredClone(weather) : null);
   }
 
   getCareEvents(plotId: string): Promise<CareEvent[]> {
+    if (!this.plots.some((plot) => plot.id === plotId)) {
+      return Promise.resolve([]);
+    }
+
     const plotCareEvents = careEvents
       .filter((event) => event.plotId === plotId)
       .sort((first, second) =>

@@ -1,5 +1,5 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
@@ -16,6 +16,8 @@ import type {
 } from '~/domain/garden';
 import type { GeocodingRepository } from '~/domain/geocoding';
 import ru from '~/i18n/locales/ru.json';
+import GardenOverview from '~/modules/plots/garden/components/GardenOverview.vue';
+import PlotDetails from '~/modules/plots/plot-details/components/PlotDetails.vue';
 import PlotEditForm from '~/modules/plots/plot-edit/components/PlotEditForm.vue';
 import { usePlotsStore } from '~/modules/plots/garden/store';
 import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
@@ -47,12 +49,11 @@ const selectedLocation: PlotLocation = {
 };
 
 const FormTestHost = defineComponent({
-  components: { AppErrorNotification, PlotEditForm, VApp },
-  props: { plotId: { type: String, default: 'dacha' } },
-  template:
-    '<v-app><PlotEditForm :plot-id="plotId" /><AppErrorNotification /></v-app>',
+  components: { AppErrorNotification, VApp },
+  template: '<v-app><router-view /><AppErrorNotification /></v-app>',
 });
 
+enableAutoUnmount(afterEach);
 vi.stubGlobal('visualViewport', {
   scale: 1,
   offsetLeft: 0,
@@ -74,9 +75,29 @@ async function mountForm(
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/garden', component: { template: '<div />' } },
-      { path: '/plots/:plotId', component: { template: '<div />' } },
-      { path: '/plots/:plotId/edit', component: { template: '<div />' } },
+      {
+        path: '/garden',
+        component: defineComponent({
+          components: { GardenOverview },
+          template: '<GardenOverview />',
+        }),
+      },
+      { path: '/settings', component: { template: '<div />' } },
+      { path: '/plots/new', component: { template: '<div />' } },
+      {
+        path: '/plots/:plotId',
+        component: defineComponent({
+          components: { PlotDetails },
+          template: '<PlotDetails />',
+        }),
+      },
+      {
+        path: '/plots/:plotId/edit',
+        component: defineComponent({
+          components: { PlotEditForm },
+          template: '<PlotEditForm :plot-id="$route.params.plotId" />',
+        }),
+      },
     ],
   });
   await router.push(`/plots/${plotId}/edit`);
@@ -84,7 +105,6 @@ async function mountForm(
 
   const wrapper = mount(FormTestHost, {
     attachTo: document.body,
-    props: { plotId },
     global: {
       plugins: [
         pinia,
@@ -113,6 +133,34 @@ async function fillRequiredFields(wrapper: ReturnType<typeof mount>) {
   await selectLocation(wrapper);
 }
 
+async function openDeleteDialog(
+  wrapper: Awaited<ReturnType<typeof mountForm>>['wrapper'],
+) {
+  const action = wrapper
+    .findAll('button')
+    .find((button) => button.text() === 'Удалить участок');
+  if (!action) {
+    throw new Error('Missing delete action');
+  }
+  await action.trigger('click');
+  await flushPromises();
+  const dialog = document.querySelector('[role="dialog"]');
+  if (!dialog) {
+    throw new Error('Missing delete dialog');
+  }
+  return dialog;
+}
+
+function dialogButton(dialog: Element, name: string): HTMLButtonElement {
+  const button = Array.from(dialog.querySelectorAll('button')).find(
+    (candidate) => candidate.textContent.trim() === name,
+  );
+  if (!button) {
+    throw new Error(`Missing dialog button: ${name}`);
+  }
+  return button;
+}
+
 describe('PlotEditForm', () => {
   beforeEach(() => {
     gardenRepositoryRef.current = null;
@@ -128,6 +176,7 @@ describe('PlotEditForm', () => {
     repository.getPlot = () => new Promise<never>(() => {});
     const { wrapper } = await mountForm(repository, 'dacha', false);
     expect(wrapper.text()).toContain('Загружаем участок');
+    expect(wrapper.text()).not.toContain('Удалить участок');
     expect(wrapper.find('form').exists()).toBe(false);
     wrapper.unmount();
   });
@@ -162,6 +211,7 @@ describe('PlotEditForm', () => {
       'Не удалось загрузить участок для редактирования',
     );
     expect(wrapper.find('a[href="/plots/dacha"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('Удалить участок');
     expect(wrapper.find('form').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('private details');
     expect(useErrorNotificationsStore().currentNotification).toBeNull();
@@ -173,6 +223,7 @@ describe('PlotEditForm', () => {
     const updatePlot = vi.spyOn(repository, 'updatePlot');
     const { wrapper } = await mountForm(repository, 'unknown');
     expect(wrapper.text()).toContain('Участок не найден');
+    expect(wrapper.text()).not.toContain('Удалить участок');
     expect(wrapper.find('a[href="/garden"]').exists()).toBe(true);
     expect(wrapper.find('form').exists()).toBe(false);
     expect(wrapper.find('button[type="submit"]').exists()).toBe(false);
@@ -222,6 +273,12 @@ describe('PlotEditForm', () => {
       wrapper.find('button[type="submit"]').attributes('disabled'),
     ).toBeDefined();
     expect(wrapper.findComponent(VAutocomplete).props('disabled')).toBe(true);
+    expect(
+      wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Удалить участок')
+        ?.attributes('disabled'),
+    ).toBeDefined();
     expect(updatePlot).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
@@ -305,5 +362,110 @@ describe('PlotEditForm', () => {
     );
     expect(await repository.getPlot('dacha')).toEqual(before);
     wrapper.unmount();
+  });
+
+  it('shows a localized confirmation for the saved name and cancels without requesting deletion', async () => {
+    const repository = new MockGardenRepository();
+    const deletePlot = vi.spyOn(repository, 'deletePlot');
+    const { wrapper, router } = await mountForm(repository);
+    await wrapper.find('input').setValue('Черновик');
+
+    const dialog = await openDeleteDialog(wrapper);
+    expect(dialog.textContent).toContain('Удалить участок?');
+    expect(dialog.textContent).toContain(
+      'Участок «Дача» и все его посадки исчезнут из приложения.',
+    );
+    expect(dialog.textContent).not.toMatch(
+      /Черновик|\p{Extended_Pictographic}/u,
+    );
+    expect(deletePlot).not.toHaveBeenCalled();
+
+    dialogButton(dialog, 'Отмена').click();
+    await flushPromises();
+    expect(deletePlot).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.path).toBe('/plots/dacha/edit');
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe(
+      'Черновик',
+    );
+    expect(await repository.getPlot('dacha')).not.toBeNull();
+  });
+
+  it('sends one delete request, blocks competing actions, then displays the remaining garden', async () => {
+    const repository = new MockGardenRepository();
+    const originalDelete = repository.deletePlot.bind(repository);
+    const pending = Promise.withResolvers<undefined>();
+    const deletePlot = vi
+      .spyOn(repository, 'deletePlot')
+      .mockReturnValueOnce(pending.promise);
+    const updatePlot = vi.spyOn(repository, 'updatePlot');
+    const { wrapper, router } = await mountForm(repository);
+    await usePlotsStore().loadGarden();
+
+    const dialog = await openDeleteDialog(wrapper);
+    dialogButton(dialog, 'Удалить').click();
+    await flushPromises();
+    expect(dialogButton(dialog, 'Удалить').disabled).toBe(true);
+    expect(dialogButton(dialog, 'Отмена').disabled).toBe(true);
+    expect(
+      wrapper.find('button[type="submit"]').attributes('disabled'),
+    ).toBeDefined();
+    dialogButton(dialog, 'Удалить').click();
+    await wrapper.find('form').trigger('submit');
+    expect(deletePlot).toHaveBeenCalledExactlyOnceWith('dacha');
+    expect(updatePlot).not.toHaveBeenCalled();
+
+    await originalDelete('dacha');
+    pending.resolve(undefined);
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/garden');
+      expect(wrapper.find('a[href="/plots/dacha"]').exists()).toBe(false);
+      expect(wrapper.find('a[href="/plots/home"]').text()).toContain('Дом');
+    });
+
+    for (const path of ['/plots/dacha', '/plots/dacha/edit']) {
+      await router.push(path);
+      await flushPromises();
+      expect(wrapper.text()).toContain('Участок не найден');
+      expect(wrapper.text()).not.toMatch(
+        /Удалить участок|Редактировать посадку|°C/,
+      );
+    }
+  });
+
+  it('keeps the last plot and its plants after a failure, then shows the empty garden after retry', async () => {
+    const repository = new MockGardenRepository();
+    await repository.deletePlot('home');
+    const deletePlot = vi
+      .spyOn(repository, 'deletePlot')
+      .mockRejectedValueOnce(new Error('private details'));
+    const plot = await repository.getPlot('dacha');
+    const plant = await repository.getPlant('pear-lada');
+    const { wrapper, router } = await mountForm(repository);
+    const dialog = await openDeleteDialog(wrapper);
+
+    dialogButton(dialog, 'Удалить').click();
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        'Не удалось удалить участок. Попробуйте ещё раз.',
+      );
+    });
+    expect(dialog.textContent).not.toContain('Не удалось удалить участок');
+    expect(document.body.textContent).not.toContain('private details');
+    expect(await repository.getPlot('dacha')).toEqual(plot);
+    expect(await repository.getPlant('pear-lada')).toEqual(plant);
+    expect(router.currentRoute.value.path).toBe('/plots/dacha/edit');
+    expect(dialogButton(dialog, 'Отмена').disabled).toBe(false);
+    expect(dialogButton(dialog, 'Удалить').disabled).toBe(false);
+
+    dialogButton(dialog, 'Удалить').click();
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/garden');
+      expect(wrapper.text()).toContain('У вас пока нет участков');
+      expect(wrapper.find('a[href="/plots/new"]').text()).toContain(
+        'Добавить участок',
+      );
+    });
+    expect(deletePlot).toHaveBeenCalledTimes(2);
+    expect(useErrorNotificationsStore().currentNotification).toBeNull();
   });
 });
