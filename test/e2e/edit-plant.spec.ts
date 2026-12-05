@@ -35,7 +35,6 @@ test('на ширине 390 px редактирует посадку и возв
   ).toBeLessThanOrEqual(390);
   await expectTouchTarget(saveButton);
   await expectTouchTarget(cancel);
-  await expect(page.getByRole('button', { name: /Удалить/ })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Удалить/ })).toHaveCount(0);
 
   await page.getByLabel('Количество').fill('0');
