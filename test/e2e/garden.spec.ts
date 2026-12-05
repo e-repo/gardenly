@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('открывает сад и основную навигацию', async ({ page }) => {
+test('opens the garden and shows the main navigation', async ({ page }) => {
   await page.goto('/garden');
 
   await expect(

@@ -29,7 +29,7 @@ async function openEdit(page: Page) {
   );
 }
 
-test('редактирует участок на 390 px с повторным выбором локации и обновлением деталей и карточки', async ({
+test('changes the plot location at 390 px and updates its details and card', async ({
   page,
 }) => {
   const externalRequests: string[] = [];
@@ -89,7 +89,7 @@ test('редактирует участок на 390 px с повторным в
   expect(externalRequests).toEqual([]);
 });
 
-test('отмена сохраняет исходный участок, неизвестный участок не открывает форму', async ({
+test('keeps the original plot on cancel and hides the form for an unknown plot', async ({
   page,
 }) => {
   await openEdit(page);
@@ -109,7 +109,7 @@ test('отмена сохраняет исходный участок, неиз�
   ).toBeVisible();
 });
 
-test('ошибка сохранения показывает общее уведомление и сохраняет черновик для повтора', async ({
+test('shows an app-wide save error and keeps the draft for retry', async ({
   page,
 }) => {
   await openEdit(page);

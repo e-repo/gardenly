@@ -56,7 +56,7 @@ describe('AppBottomNavigation', () => {
   });
 
   it.each(navigationItems)(
-    'marks only $label as active on $path',
+    'marks only the link for $path as active',
     async ({ path, label }) => {
       const wrapper = await mountNavigation(path);
       const activeLinks = wrapper.findAll('a.v-btn--active');

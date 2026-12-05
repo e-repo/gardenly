@@ -488,7 +488,7 @@ describe('MockGardenRepository', () => {
     },
     { name: 'Теплица', location: { ...dachaLocation, timezone: '' } },
   ])(
-    'rejects missing or incomplete values without changing the plot list: %j',
+    'rejects missing or incomplete values without changing the plot list (case %$)',
     async (input) => {
       const repository = createRepository();
 
@@ -519,7 +519,7 @@ describe('MockGardenRepository', () => {
       ],
     },
   ])(
-    'rejects an invalid administrative path without changing plots: %j',
+    'rejects an invalid administrative path without changing plots (case %$)',
     async ({ administrativePath }) => {
       const repository = createRepository();
       const input = {
@@ -711,7 +711,7 @@ describe('MockGardenRepository createPlant', () => {
       plantedYear: 2020,
       customName: 'А'.repeat(201),
     },
-  ])('rejects invalid input without changing plants: %j', async (input) => {
+  ])('rejects invalid input without changing plants: %$', async (input) => {
     const repository = createRepository();
     const before = await repository.getPlantCategorySummaries('dacha');
 
@@ -727,7 +727,7 @@ describe('MockGardenRepository createPlant', () => {
     { customName: '  Абв  ', expected: 'Абв' },
     { customName: 'А'.repeat(200), expected: 'А'.repeat(200) },
     { customName: '   ', expected: undefined },
-  ])('accepts valid custom name boundaries: %j', async (testCase) => {
+  ])('accepts valid custom name boundaries (case %$)', async (testCase) => {
     const repository = createRepository();
 
     const created = await repository.createPlant({
@@ -996,7 +996,7 @@ describe('MockGardenRepository updatePlant', () => {
     ],
     ['cherry-molodezhnaya', { quantity: 2, customName: ' я ' }],
   ] as const)(
-    'rejects invalid updates for %s (%j) without changing reads',
+    'rejects invalid updates for %s without changing reads (case %$)',
     async (id, input) => {
       const repository = createRepository();
       const before = await repository.getPlantsByPlotCategory(

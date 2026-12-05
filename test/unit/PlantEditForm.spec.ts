@@ -244,7 +244,7 @@ describe('PlantEditForm', () => {
       'я',
       'Название должно содержать от 3 до 200 символов',
     ],
-  ])('rejects invalid %s (%s) before saving', async (label, value, error) => {
+  ])('rejects invalid fields on save: %$', async (label, value, error) => {
     const repository = new MockGardenRepository();
     const update = vi.spyOn(repository, 'updatePlant');
     const { wrapper } = await mountForm(repository);

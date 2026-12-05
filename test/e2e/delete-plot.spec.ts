@@ -24,7 +24,7 @@ async function openConfirmation(page: Page) {
   return dialog;
 }
 
-test('отменяет удаление, затем удаляет участок и проверяет его прежние маршруты', async ({
+test('keeps the plot on cancel and makes its former routes unavailable after deletion', async ({
   page,
 }) => {
   await page.goto('/garden');
@@ -73,7 +73,7 @@ test('отменяет удаление, затем удаляет участо�
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
 });
 
-test('на 390 px показывает общую ошибку над диалогом, даёт повторить и удалить последний участок', async ({
+test('shows an app-wide error above the dialog at 390 px and deletes the last plot on retry', async ({
   page,
 }, testInfo) => {
   await page.goto('/garden');

@@ -215,7 +215,7 @@ describe('PlantCreateForm', () => {
     { customName: 'А'.repeat(200), valid: true },
     { customName: 'А'.repeat(201), valid: false },
     { customName: '   ', valid: true },
-  ])('validates custom name length: %j', async (testCase) => {
+  ])('validates custom name length (case %$)', async (testCase) => {
     const repository = new MockGardenRepository();
     const createPlant = vi.spyOn(repository, 'createPlant');
     const { wrapper } = await mountForm(repository);

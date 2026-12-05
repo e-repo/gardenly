@@ -23,7 +23,7 @@ async function openTomatoFromGarden(page: Page) {
   await expect(page.getByLabel('Количество')).toHaveValue('5');
 }
 
-test('на ширине 390 px редактирует посадку и возвращается к обновлённой строке', async ({
+test('edits a planting at 390 px and returns to the updated row', async ({
   page,
 }) => {
   await openTomatoFromGarden(page);
@@ -74,7 +74,7 @@ test('на ширине 390 px редактирует посадку и возв
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
 });
 
-test('отмена сохраняет посадку, неизвестный или чужой адрес скрывает форму', async ({
+test('keeps the planting on cancel and hides the form for an unknown or mismatched route', async ({
   page,
 }) => {
   await openTomatoFromGarden(page);

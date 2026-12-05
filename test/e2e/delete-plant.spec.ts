@@ -14,7 +14,7 @@ async function openConfirmation(page: Page) {
   return dialog;
 }
 
-test('отмена сохраняет посадку, подтверждение обновляет состав и старый маршрут', async ({
+test('keeps the planting on cancel and updates the plot and former route on deletion', async ({
   page,
 }) => {
   await page.goto('/plots/dacha');
@@ -72,7 +72,7 @@ test('отмена сохраняет посадку, подтверждение
   ).toHaveCount(0);
 });
 
-test('после ошибки показывает общее уведомление и удаляет последнюю посадку при повторе', async ({
+test('shows an app-wide error and deletes the last planting on retry', async ({
   page,
 }, testInfo) => {
   await page.goto('/plots/home');
