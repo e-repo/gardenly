@@ -1,6 +1,7 @@
 import type {
   AdministrativeArea,
   CareEvent,
+  CompleteTaskInput,
   Culture,
   CultureCategory,
   GardenRepository,
@@ -16,12 +17,14 @@ import type {
   PlantsPageRequest,
   Plot,
   Task,
+  TaskCompletion,
+  TaskDetails,
   UpdatePlantInput,
   UpdatePlotInput,
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
-import { isCalendarDate } from '~/domain/calendar';
+import { isCalendarDate, isUtcInstant, utcInstant } from '~/domain/calendar';
 import { compareTaskOrder } from '~/domain/task-order';
 import careEventsData from './mock/care-events.json';
 import culturesData from './mock/cultures.json';
@@ -29,10 +32,10 @@ import { createSystemTaskExamples } from './mock/monthly-tasks';
 import plantsData from './mock/plants.json';
 import plotsData from './mock/plots.json';
 import profileData from './mock/profile.json';
+import { taskInstructions } from './mock/task-instructions';
 import weatherData from './mock/weather.json';
 
 const cultures = culturesData as Culture[];
-const careEvents = careEventsData as CareEvent[];
 const profile: UserProfile = profileData;
 const weatherByPlot = weatherData as {
   dacha: WeatherForecast;
@@ -189,6 +192,8 @@ export class MockGardenRepository implements GardenRepository {
   private readonly plots: Plot[] = structuredClone(plotsData as Plot[]);
   private plants: Plant[] = structuredClone(plantsData);
   private tasks: Task[];
+  private readonly careEvents = structuredClone(careEventsData as CareEvent[]);
+  private readonly completionEventByTaskId = new Map<string, string>();
   private readonly taskByPageToken = new Map<string, Task>();
   private readonly pageTokenByTaskId = new Map<string, string>();
   private plotCounter = 0;
@@ -417,7 +422,7 @@ export class MockGardenRepository implements GardenRepository {
       return Promise.resolve([]);
     }
 
-    const plotCareEvents = careEvents
+    const plotCareEvents = this.careEvents
       .filter((event) => event.plotId === plotId)
       .sort((first, second) =>
         second.performedAt.localeCompare(first.performedAt),
@@ -494,8 +499,93 @@ export class MockGardenRepository implements GardenRepository {
       date: input.date,
       source: 'user',
       type: 'other',
+      status: 'open',
     };
     this.tasks.push(task);
+
+    return Promise.resolve(structuredClone(task));
+  }
+
+  getTask(id: string): Promise<TaskDetails | null> {
+    const task = this.tasks.find((candidate) => candidate.id === id);
+    if (!task) {
+      return Promise.resolve(null);
+    }
+
+    const plant = this.plants.find(
+      (candidate) => candidate.id === task.plantId,
+    );
+    const target = plant
+      ? (plant.customName ??
+        [cultureNameById.get(plant.cultureId), plant.variety]
+          .filter(Boolean)
+          .join(' '))
+      : undefined;
+    return Promise.resolve({
+      task: structuredClone(task),
+      instruction: taskInstructions.get(id),
+      target,
+    });
+  }
+
+  completeTask(id: string, input: CompleteTaskInput): Promise<TaskCompletion> {
+    const task = this.tasks.find((candidate) => candidate.id === id);
+    if (!task) {
+      return Promise.reject(new Error('Задача не найдена'));
+    }
+    const existingEventId = this.completionEventByTaskId.get(id);
+    if (existingEventId) {
+      return Promise.resolve({
+        task: structuredClone(task),
+        eventId: existingEventId,
+      });
+    }
+
+    const isTreatment = task.type === 'treatment';
+    if (
+      !isUtcInstant(input.performedAt) ||
+      (isTreatment &&
+        (!isNonEmptyString(input.productName) ||
+          !isNonEmptyString(input.dosage)))
+    ) {
+      return Promise.reject(new Error('Некорректные данные выполнения'));
+    }
+    const event: CareEvent = {
+      id: crypto.randomUUID(),
+      plotId: task.plotId,
+      plantId: task.plantId,
+      taskId: task.id,
+      type: task.type,
+      performedAt: input.performedAt,
+      createdAt: utcInstant(new Date()),
+      ...(isTreatment && {
+        productName: input.productName?.trim(),
+        dosage: input.dosage?.trim(),
+      }),
+    };
+    this.careEvents.push(event);
+    this.completionEventByTaskId.set(id, event.id);
+    task.status = 'completed';
+
+    return Promise.resolve({ task: structuredClone(task), eventId: event.id });
+  }
+
+  undoTaskCompletion(id: string, eventId: string): Promise<Task> {
+    const task = this.tasks.find((candidate) => candidate.id === id);
+    if (!task) {
+      return Promise.reject(new Error('Задача не найдена'));
+    }
+    if (task.type === 'treatment') {
+      return Promise.reject(new Error('Отмена обработки недоступна'));
+    }
+    if (this.completionEventByTaskId.get(id) === eventId) {
+      const index = this.careEvents.findIndex((event) => event.id === eventId);
+      if (index !== -1) {
+        this.careEvents.splice(index, 1);
+      }
+      this.completionEventByTaskId.delete(id);
+      task.status = 'open';
+    }
 
     return Promise.resolve(structuredClone(task));
   }

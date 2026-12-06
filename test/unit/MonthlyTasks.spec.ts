@@ -20,6 +20,8 @@ import type {
 } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
 import MonthlyTasks from '~/modules/tasks/components/MonthlyTasks.vue';
+import TaskCompletionNotice from '~/modules/tasks/components/TaskCompletionNotice.vue';
+import TaskDetails from '~/modules/tasks/components/TaskDetails.vue';
 import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
 
 const { repositoryRef } = vi.hoisted(() => ({
@@ -29,10 +31,15 @@ const { repositoryRef } = vi.hoisted(() => ({
 mockNuxtImport('useGardenRepository', () => () => repositoryRef.current);
 
 const TestHost = defineComponent({
-  components: { AppErrorNotification, MonthlyTasks, VApp },
+  components: {
+    AppErrorNotification,
+    MonthlyTasks,
+    TaskCompletionNotice,
+    VApp,
+  },
   props: { requestedPlotId: String },
   template:
-    '<v-app><MonthlyTasks :requested-plot-id="requestedPlotId" /><AppErrorNotification /></v-app>',
+    '<v-app><RouterView /><MonthlyTasks :requested-plot-id="requestedPlotId" /><TaskCompletionNotice /><AppErrorNotification /></v-app>',
 });
 
 const now = new Date('2026-04-30T21:00:00Z');
@@ -54,6 +61,15 @@ async function mountTasks(
     history: createMemoryHistory(),
     routes: [
       { path: '/tasks', component: { template: '<div />' } },
+      {
+        path: '/tasks/:taskId',
+        component: defineComponent({
+          components: { TaskDetails },
+          props: { taskId: String },
+          template: '<TaskDetails :task-id="taskId" />',
+        }),
+        props: true,
+      },
       { path: '/garden', component: { template: '<div />' } },
     ],
   });
@@ -94,6 +110,226 @@ afterEach(() => {
 });
 
 describe('Monthly tasks', () => {
+  it('validates treatment fields, keeps the draft on a save failure and sends the plot time as UTC', async () => {
+    const repository = new MockGardenRepository(now);
+    const save = vi
+      .spyOn(repository, 'completeTask')
+      .mockRejectedValueOnce(new Error('Offline'));
+    const wrapper = await mountTasks(repository, 'dacha');
+    const checkbox = wrapper.get<HTMLInputElement>(
+      'input[aria-label="Отметить выполненной: Обработка яблони"]',
+    );
+    const body = new DOMWrapper(document.body);
+    const initialHistory = await repository.getCareEvents('dacha');
+    checkbox.element.click();
+    await flushPromises();
+    let dialog = body.get('[role="dialog"]');
+    expect(dialog.text()).toContain('Дата и время на участке');
+    expect(
+      dialog.get<HTMLInputElement>('input[type="date"]').element.value,
+    ).toBe('2026-05-01');
+    expect(
+      dialog.get<HTMLInputElement>('input[type="time"]').element.value,
+    ).toBe('00:00');
+    expect(checkbox.element.checked).toBe(false);
+
+    await dialog
+      .findAll('button')
+      .find((button) => button.text() === 'Отмена')
+      ?.trigger('click');
+    await flushPromises();
+    expect(body.find('[role="dialog"]').exists()).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    expect(await repository.getCareEvents('dacha')).toEqual(initialHistory);
+
+    checkbox.element.click();
+    await flushPromises();
+    dialog = body.get('[role="dialog"]');
+    const date = dialog.get<HTMLInputElement>('input[type="date"]');
+    const time = dialog.get<HTMLInputElement>('input[type="time"]');
+    await date.setValue('');
+    await time.setValue('');
+    await dialog.get('form').trigger('submit');
+    expect(dialog.text()).toContain('Укажите корректную дату.');
+    expect(dialog.text()).toContain('Укажите корректное время.');
+    expect(dialog.text()).toContain('Укажите препарат.');
+    expect(dialog.text()).toContain('Укажите дозировку.');
+    expect(body.find('.error-notification [role="alert"]').exists()).toBe(
+      false,
+    );
+    expect(save).not.toHaveBeenCalled();
+
+    const [product, dosage] =
+      dialog.findAll<HTMLInputElement>('input[type="text"]');
+    if (!product || !dosage) throw new Error('Missing treatment fields');
+    await date.setValue('2026-05-01');
+    await time.setValue('00:45');
+    await product.setValue('Препарат');
+    await dosage.setValue('Записанная дозировка');
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+    expect(body.get('.error-notification [role="alert"]').text()).toContain(
+      'Не удалось отметить задачу выполненной',
+    );
+    expect(checkbox.element.checked).toBe(false);
+    expect(date.element.value).toBe('2026-05-01');
+    expect(time.element.value).toBe('00:45');
+    expect(product.element.value).toBe('Препарат');
+    expect(dosage.element.value).toBe('Записанная дозировка');
+    expect(await repository.getCareEvents('dacha')).toEqual(initialHistory);
+
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+    expect(save).toHaveBeenLastCalledWith('system-treat-apples', {
+      performedAt: '2026-04-30T21:45:00Z',
+      productName: 'Препарат',
+      dosage: 'Записанная дозировка',
+    });
+    expect(body.find('[role="dialog"]').exists()).toBe(false);
+    expect(
+      wrapper.get<HTMLInputElement>(
+        'input[aria-label="Выполнена: Обработка яблони"]',
+      ).element.checked,
+    ).toBe(true);
+  });
+
+  it('marks an ordinary task only after saving and undoes the exact event', async () => {
+    const repository = new MockGardenRepository(now);
+    const finish = repository.completeTask.bind(repository);
+    const deferred = Promise.withResolvers<undefined>();
+    const save = vi
+      .spyOn(repository, 'completeTask')
+      .mockImplementation(async (id, input) => {
+        await deferred.promise;
+        return finish(id, input);
+      });
+    const undo = vi.spyOn(repository, 'undoTaskCompletion');
+    const wrapper = await mountTasks(repository, 'home');
+    const title = 'Осмотреть места для будущих посадок';
+    const checkbox = wrapper.get<HTMLInputElement>(
+      `input[aria-label="Отметить выполненной: ${title}"]`,
+    );
+    checkbox.element.click();
+    checkbox.element.click();
+    await flushPromises();
+    expect(save).toHaveBeenCalledExactlyOnceWith('system-inspect-beds', {
+      performedAt: '2026-04-30T21:00:00Z',
+    });
+    expect(checkbox.element.checked).toBe(false);
+    expect(checkbox.element.disabled).toBe(true);
+    deferred.resolve(undefined);
+    await flushPromises();
+
+    expect(
+      wrapper.get<HTMLInputElement>(`input[aria-label="Выполнена: ${title}"]`)
+        .element.checked,
+    ).toBe(true);
+    const [event] = await repository.getCareEvents('home');
+    const body = new DOMWrapper(document.body);
+    expect(body.text()).toContain(`Задача «${title}» выполнена`);
+    const undoButton = body
+      .findAll('button')
+      .find((button) => button.text() === 'Отменить');
+    await undoButton?.trigger('click');
+    await flushPromises();
+    expect(undo).toHaveBeenCalledExactlyOnceWith(
+      'system-inspect-beds',
+      event?.id,
+    );
+    expect(
+      wrapper.get<HTMLInputElement>(
+        `input[aria-label="Отметить выполненной: ${title}"]`,
+      ).element.checked,
+    ).toBe(false);
+    expect(await repository.getCareEvents('home')).toEqual([]);
+  });
+
+  it('allows a completion retry and keeps the undo action available after a failure', async () => {
+    const repository = new MockGardenRepository(now);
+    const save = vi
+      .spyOn(repository, 'completeTask')
+      .mockRejectedValueOnce(new Error('Offline'));
+    const undo = vi
+      .spyOn(repository, 'undoTaskCompletion')
+      .mockRejectedValueOnce(new Error('Offline'));
+    const wrapper = await mountTasks(repository, 'home');
+    const checkbox = wrapper.get<HTMLInputElement>(
+      'input[aria-label^="Отметить выполненной:"]',
+    );
+    checkbox.element.click();
+    await flushPromises();
+    const body = new DOMWrapper(document.body);
+    expect(body.get('[role="alert"]').text()).toContain(
+      'Не удалось отметить задачу выполненной',
+    );
+    expect(checkbox.element.checked).toBe(false);
+    expect(checkbox.element.disabled).toBe(false);
+    checkbox.element.click();
+    await flushPromises();
+    expect(save).toHaveBeenCalledTimes(2);
+    const completed = wrapper.get<HTMLInputElement>(
+      'input[aria-label^="Выполнена:"]',
+    );
+    expect(completed.element.checked).toBe(true);
+
+    const undoButton = body
+      .findAll('button')
+      .find((button) => button.text() === 'Отменить');
+    await undoButton?.trigger('click');
+    await flushPromises();
+    expect(body.get('[role="alert"]').text()).toContain(
+      'Не удалось отменить отметку',
+    );
+    expect(completed.element.checked).toBe(true);
+    await undoButton?.trigger('click');
+    await flushPromises();
+    expect(undo).toHaveBeenCalledTimes(2);
+    expect(
+      wrapper.get<HTMLInputElement>(
+        'input[aria-label^="Отметить выполненной:"]',
+      ).element.checked,
+    ).toBe(false);
+  });
+
+  it('opens task instructions and links back to the task plot', async () => {
+    const wrapper = await mountTasks(new MockGardenRepository(now), 'home');
+    const link = wrapper.get<HTMLAnchorElement>(
+      'a[href="/tasks/system-inspect-beds"]',
+    );
+    await wrapper.vm.$router.push(link.element.pathname);
+    await flushPromises();
+
+    const details = wrapper.getComponent(TaskDetails);
+    expect(details.get('h1').text()).toBe(
+      'Осмотреть места для будущих посадок',
+    );
+    expect(details.text()).toContain('Проверьте освещённость');
+    expect(details.get('a[href="/tasks?plotId=home"]').text()).toBe(
+      'К списку задач',
+    );
+  });
+
+  it('shows a user task without an instruction and handles an unknown task', async () => {
+    const repository = new MockGardenRepository(now);
+    const task = await repository.createTask({
+      title: 'My garden work',
+      plotId: 'home',
+      date: '2026-05-01',
+    });
+    const wrapper = await mountTasks(repository, 'home');
+    const link = wrapper.get<HTMLAnchorElement>(`a[href="/tasks/${task.id}"]`);
+    await wrapper.vm.$router.push(link.element.pathname);
+    await flushPromises();
+    const details = wrapper.getComponent(TaskDetails);
+    expect(details.get('h1').text()).toBe(task.title);
+    expect(details.text()).not.toContain('Инструкция');
+
+    await wrapper.vm.$router.push('/tasks/missing');
+    await flushPromises();
+    expect(details.get('[role="status"]').text()).toBe('Задача не найдена');
+    expect(details.get('a[href="/tasks"]').text()).toBe('К списку задач');
+  });
+
   it('offers a working garden link when there are no plots', async () => {
     const repository = new MockGardenRepository(now);
     vi.spyOn(repository, 'getPlots').mockResolvedValue([]);
@@ -294,7 +530,7 @@ describe('Monthly tasks', () => {
         .slice(0, 4)
         .map((row) => [
           row.get('time').attributes('datetime'),
-          row.get('span').text(),
+          row.get('a').text(),
         ]),
     ).toEqual([
       ['2026-05-05', 'Осмотреть яблони'],
@@ -331,9 +567,7 @@ describe('Monthly tasks', () => {
     const rows = wrapper.findAll('section li');
     expect(done).toHaveBeenCalledWith('empty');
     expect(rows).toHaveLength(111);
-    expect(rows.filter((row) => row.get('span').text() === title)).toHaveLength(
-      1,
-    );
+    expect(rows.filter((row) => row.get('a').text() === title)).toHaveLength(1);
     expect(rows.at(-1)?.get('time').attributes('datetime')).toBe('2026-05-29');
   });
 });

@@ -93,6 +93,25 @@ export interface Task {
   date: string;
   source: 'system' | 'user';
   type: CareWorkType;
+  status: 'open' | 'completed';
+  plantId?: string;
+}
+
+export interface TaskDetails {
+  task: Task;
+  instruction?: string;
+  target?: string;
+}
+
+export interface CompleteTaskInput {
+  performedAt: string;
+  productName?: string;
+  dosage?: string;
+}
+
+export interface TaskCompletion {
+  task: Task;
+  eventId: string;
 }
 
 export interface NewTaskInput {
@@ -170,5 +189,8 @@ export interface GardenRepository {
     page?: MonthlyTasksPageRequest,
   ): Promise<MonthlyTasksPage>;
   createTask(input: NewTaskInput): Promise<Task>;
+  getTask(id: string): Promise<TaskDetails | null>;
+  completeTask(id: string, input: CompleteTaskInput): Promise<TaskCompletion>;
+  undoTaskCompletion(id: string, eventId: string): Promise<Task>;
   getCareEvents(plotId: string): Promise<CareEvent[]>;
 }

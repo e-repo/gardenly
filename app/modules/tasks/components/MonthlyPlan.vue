@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router';
 import { localCalendarDate } from '~/domain/calendar';
 import type { MonthlyTasksPage, Plot, Task } from '~/domain/garden';
 import { compareTaskOrder } from '~/domain/task-order';
+import { useTaskCompletionStore } from '../task-completion-store';
 import TaskCreateDialog from './TaskCreateDialog.vue';
+import TaskTreatmentDialog from './TaskTreatmentDialog.vue';
 
 type Plan =
   { status: 'loading' | 'error' } | ({ status: 'ready' } & MonthlyTasksPage);
 
 const props = defineProps<{ plot: Plot }>();
 const repository = useGardenRepository();
+const completion = useTaskCompletionStore();
+const treatment = shallowRef<{ task: Task; timeZone: string } | null>(null);
 const { locale } = useI18n();
 const plan = shallowRef<Plan>({ status: 'loading' });
 const reload = shallowRef(0);
@@ -38,6 +43,7 @@ watch(
   () => props.plot.id,
   () => {
     observedAt.value = new Date();
+    treatment.value = null;
   },
   { flush: 'sync' },
 );
@@ -124,6 +130,20 @@ function showCreatedTask(task: Task): void {
 
   plan.value = { ...plan.value, tasks: mergeTasks(plan.value.tasks, [task]) };
 }
+
+function markTask(task: Task): void {
+  if (
+    completion.status(task) === 'completed' ||
+    completion.pending.has(task.id)
+  ) {
+    return;
+  }
+  if (task.type === 'treatment') {
+    treatment.value = { task, timeZone: props.plot.location.timezone };
+  } else {
+    void completion.complete(task);
+  }
+}
 </script>
 
 <template>
@@ -188,7 +208,32 @@ function showCreatedTask(task: Task): void {
               })
             }}
           </time>
-          <span>{{ task.title }}</span>
+          <RouterLink
+            :to="`/tasks/${encodeURIComponent(task.id)}`"
+            class="text-primary"
+          >
+            {{ task.title }}
+          </RouterLink>
+          <!-- A canceled native click can only reset the old input. -->
+          <v-checkbox-btn
+            :key="completion.status(task)"
+            :aria-label="
+              $t(
+                completion.status(task) === 'completed'
+                  ? 'pages.tasks.completion.completedTask'
+                  : 'pages.tasks.completion.markTask',
+                { title: task.title },
+              )
+            "
+            :model-value="completion.status(task) === 'completed'"
+            :disabled="
+              completion.pending.has(task.id) ||
+              completion.status(task) === 'completed'
+            "
+            color="primary"
+            class="monthly-plan__check"
+            @click.prevent="markTask(task)"
+          />
         </li>
       </ul>
       <v-infinite-scroll
@@ -219,6 +264,12 @@ function showCreatedTask(task: Task): void {
         </template>
       </v-infinite-scroll>
     </v-card-text>
+    <TaskTreatmentDialog
+      v-if="treatment"
+      :task="treatment.task"
+      :time-zone="treatment.timeZone"
+      @close="treatment = null"
+    />
   </v-card>
 </template>
 
@@ -238,10 +289,15 @@ function showCreatedTask(task: Task): void {
 
 .monthly-plan__task {
   display: grid;
-  grid-template-columns: 4ch minmax(0, 1fr);
-  align-items: baseline;
+  grid-template-columns: 4ch minmax(0, 1fr) 44px;
+  align-items: center;
   gap: 12px;
   overflow-wrap: anywhere;
+}
+
+.monthly-plan__check {
+  --v-selection-control-size: 44px;
+  min-height: 44px;
 }
 
 .monthly-plan__task + .monthly-plan__task {

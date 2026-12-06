@@ -1,0 +1,183 @@
+<script setup lang="ts">
+import type { Plot, TaskDetails } from '~/domain/garden';
+import { useTaskCompletionStore } from '../task-completion-store';
+import TaskTreatmentDialog from './TaskTreatmentDialog.vue';
+
+type DetailsState =
+  | { status: 'loading' | 'missing' | 'error' }
+  | { status: 'ready'; details: TaskDetails; plot: Plot };
+
+const props = defineProps<{ taskId: string }>();
+const repository = useGardenRepository();
+const completion = useTaskCompletionStore();
+const { locale } = useI18n();
+const state = shallowRef<DetailsState>({ status: 'loading' });
+const reload = shallowRef(0);
+const treatmentOpen = shallowRef(false);
+
+const backLink = computed(() => ({
+  path: '/tasks',
+  query: state.value.status === 'ready' ? { plotId: state.value.plot.id } : {},
+}));
+const plannedDate = computed(() =>
+  state.value.status === 'ready'
+    ? new Intl.DateTimeFormat(locale.value, {
+        dateStyle: 'long',
+        timeZone: 'UTC',
+      }).format(new Date(`${state.value.details.task.date}T00:00:00Z`))
+    : '',
+);
+
+watch(
+  [() => props.taskId, reload],
+  async ([taskId], _previous, onCleanup) => {
+    state.value = { status: 'loading' };
+    treatmentOpen.value = false;
+    const request = new AbortController();
+    const isCurrent = () => !request.signal.aborted;
+    onCleanup(() => {
+      request.abort();
+    });
+
+    try {
+      const details = await repository.getTask(taskId);
+      if (!isCurrent()) return;
+      const plot = details
+        ? await repository.getPlot(details.task.plotId)
+        : null;
+      if (isCurrent()) {
+        state.value =
+          details && plot
+            ? { status: 'ready', details, plot }
+            : { status: 'missing' };
+      }
+    } catch {
+      if (isCurrent()) state.value = { status: 'error' };
+    }
+  },
+  { immediate: true },
+);
+
+function markTask(): void {
+  if (state.value.status !== 'ready') return;
+  const { task } = state.value.details;
+  if (task.type === 'treatment') {
+    treatmentOpen.value = true;
+  } else {
+    void completion.complete(task);
+  }
+}
+</script>
+
+<template>
+  <div>
+    <v-btn
+      :to="backLink"
+      variant="text"
+      color="primary"
+      prepend-icon="mdi-arrow-left"
+      min-height="44"
+      class="mb-3"
+    >
+      {{ $t('pages.tasks.details.back') }}
+    </v-btn>
+    <h1 class="text-h5 pb-5 task-details__title">
+      {{
+        state.status === 'ready'
+          ? state.details.task.title
+          : $t('pages.tasks.details.title')
+      }}
+    </h1>
+    <div
+      v-if="state.status === 'loading'"
+      class="d-flex align-center ga-3"
+      role="status"
+    >
+      <v-progress-circular indeterminate color="primary" :size="24" />
+      {{ $t('pages.tasks.details.loading') }}
+    </div>
+    <p v-else-if="state.status === 'missing'" role="status">
+      {{ $t('pages.tasks.details.notFound') }}
+    </p>
+    <div v-else-if="state.status === 'error'">
+      <p role="alert">{{ $t('pages.tasks.details.loadError') }}</p>
+      <v-btn
+        variant="text"
+        color="primary"
+        min-height="44"
+        @click="reload += 1"
+      >
+        {{ $t('pages.tasks.retry') }}
+      </v-btn>
+    </div>
+    <v-card
+      v-else-if="state.status === 'ready'"
+      variant="outlined"
+      class="task-details"
+    >
+      <v-card-text>
+        <dl class="task-details__summary">
+          <dt>{{ $t('pages.tasks.plotLabel') }}</dt>
+          <dd>{{ state.plot.name }}</dd>
+          <template v-if="state.details.target">
+            <dt>{{ $t('pages.tasks.details.target') }}</dt>
+            <dd>{{ state.details.target }}</dd>
+          </template>
+          <dt>{{ $t('pages.tasks.details.plannedDate') }}</dt>
+          <dd>
+            <time :datetime="state.details.task.date">{{ plannedDate }}</time>
+          </dd>
+          <dt>{{ $t('pages.tasks.details.status') }}</dt>
+          <dd>
+            {{
+              $t(
+                `pages.tasks.details.statuses.${completion.status(state.details.task)}`,
+              )
+            }}
+          </dd>
+        </dl>
+        <template v-if="state.details.instruction">
+          <h2 class="text-subtitle-1 mt-5 mb-1">
+            {{ $t('pages.tasks.details.instruction') }}
+          </h2>
+          <p>{{ state.details.instruction }}</p>
+        </template>
+      </v-card-text>
+      <v-card-actions v-if="completion.status(state.details.task) === 'open'">
+        <v-btn
+          color="primary"
+          variant="elevated"
+          min-height="44"
+          :loading="completion.pending.has(state.details.task.id)"
+          :disabled="completion.pending.has(state.details.task.id)"
+          @click="markTask"
+        >
+          {{ $t('pages.tasks.completion.mark') }}
+        </v-btn>
+      </v-card-actions>
+      <TaskTreatmentDialog
+        v-if="treatmentOpen"
+        :task="state.details.task"
+        :time-zone="state.plot.location.timezone"
+        @close="treatmentOpen = false"
+      />
+    </v-card>
+  </div>
+</template>
+
+<style scoped>
+.task-details {
+  border-color: rgb(var(--v-theme-teal-lighten-3));
+}
+
+.task-details,
+.task-details__title {
+  overflow-wrap: anywhere;
+}
+
+.task-details__summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px 16px;
+}
+</style>

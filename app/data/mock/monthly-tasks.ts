@@ -1,7 +1,9 @@
 import { localCalendarDate } from '~/domain/calendar';
 import type { Plot, Task } from '~/domain/garden';
 
-type TaskTemplate = Pick<Task, 'id' | 'title' | 'type'> & { day: string };
+type TaskTemplate = Pick<Task, 'id' | 'title' | 'type' | 'plantId'> & {
+  day: string;
+};
 
 const demoRows = [
   { day: '21', title: 'Проверить опоры у яблонь' },
@@ -10,7 +12,7 @@ const demoRows = [
   { day: '27', title: 'Осмотреть кроны груш' },
 ] as const;
 
-const dachaDemoTasks = Array.from({ length: 107 }, (_, index): TaskTemplate => {
+const dachaDemoTasks = Array.from({ length: 106 }, (_, index): TaskTemplate => {
   const row = demoRows[index % demoRows.length] ?? demoRows[0];
   const number = index + 1;
 
@@ -29,6 +31,7 @@ const templatesByPlot: Record<string, TaskTemplate[] | undefined> = {
       day: '05',
       title: 'Осмотреть яблони',
       type: 'inspection',
+      plantId: 'apple-antonovka',
     },
     {
       id: 'system-inspect-roses',
@@ -41,6 +44,13 @@ const templatesByPlot: Record<string, TaskTemplate[] | undefined> = {
       day: '19',
       title: 'Санитарная обрезка смородины',
       type: 'pruning',
+    },
+    {
+      id: 'system-treat-apples',
+      day: '20',
+      title: 'Обработка яблони',
+      type: 'treatment',
+      plantId: 'apple-antonovka',
     },
     ...dachaDemoTasks,
   ],
@@ -63,6 +73,7 @@ export function createSystemTaskExamples(plots: Plot[], now: Date): Task[] {
       plotId: plot.id,
       date: `${month}-${day}`,
       source: 'system',
+      status: 'open',
     }));
   });
 }
