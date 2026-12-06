@@ -9,14 +9,29 @@ type Plan =
 
 const props = defineProps<{ plot: Plot }>();
 const repository = useGardenRepository();
+const { locale } = useI18n();
 const plan = shallowRef<Plan>({ status: 'loading' });
 const reload = shallowRef(0);
 const headingId = useId();
 const observedAt = shallowRef(new Date());
-const month = computed(() =>
-  localCalendarDate(observedAt.value, props.plot.location.timezone).slice(0, 7),
+const plotDate = computed(() =>
+  localCalendarDate(observedAt.value, props.plot.location.timezone),
 );
+const month = computed(() => plotDate.value.slice(0, 7));
 const monthNumber = computed(() => month.value.slice(5));
+const plotDateHint = computed(() => {
+  const deviceTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (plotDate.value === localCalendarDate(observedAt.value, deviceTimeZone)) {
+    return null;
+  }
+
+  return new Intl.DateTimeFormat(locale.value, {
+    timeZone: props.plot.location.timezone,
+    calendar: 'gregory',
+    day: 'numeric',
+    month: 'long',
+  }).format(observedAt.value);
+});
 let activeRead: { plotId: string; month: string } | undefined;
 
 watch(
@@ -134,6 +149,9 @@ function showCreatedTask(task: Task): void {
         />
       </div>
     </div>
+    <p v-if="plotDateHint" class="px-4 pb-2 text-body-2">
+      {{ $t('pages.tasks.plotDateHint', { date: plotDateHint }) }}
+    </p>
     <v-card-text
       v-if="plan.status === 'loading'"
       class="d-flex align-center ga-3"

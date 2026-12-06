@@ -173,3 +173,28 @@ test('loads the remaining tasks on scroll and retries a failed page at 390 px', 
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 });
+
+test.describe('Monthly plan viewed from another time zone', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+
+  test('shows the plot date only when the calendar days differ', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(now);
+    await page.goto('/tasks?plotId=dacha');
+
+    const plan = page.getByRole('region', { name: 'Задачи на май' });
+    await expect(
+      plan.getByText('Местная дата — 1 мая', { exact: true }),
+    ).toBeVisible();
+
+    await page.clock.setFixedTime(new Date('2026-05-01T12:00:00Z'));
+    await page.reload();
+    await expect(
+      plan.getByText('Осмотреть яблони', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      plan.getByText('Местная дата — 1 мая', { exact: true }),
+    ).toHaveCount(0);
+  });
+});

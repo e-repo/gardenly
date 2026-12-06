@@ -119,6 +119,7 @@
       "plotLoadError": "Не удалось загрузить участки.",
       "loadingWeather": "Загружаем погоду…",
       "planTitle": "Задачи на {month}",
+      "plotDateHint": "Местная дата — {date}",
       "loadingPlan": "Загружаем месячный план…",
       "planLoadError": "Не удалось загрузить задачи на этот месяц.",
       "loadingMore": "Загружаем ещё задачи…",

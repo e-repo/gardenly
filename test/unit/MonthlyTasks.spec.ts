@@ -162,6 +162,32 @@ describe('Monthly tasks', () => {
     expect(readPlan).toHaveBeenCalledExactlyOnceWith(localPlot.id, '2026-04');
   });
 
+  it('shows the local date only while the plot and device have different calendar days', async () => {
+    const deviceFormat = vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({
+        locale: 'en-US',
+        calendar: 'gregory',
+        numberingSystem: 'latn',
+        timeZone: 'America/Los_Angeles',
+      });
+
+    try {
+      const wrapper = await mountTasks(new MockGardenRepository(now), 'dacha');
+      expect(wrapper.get('section h2').text()).toBe('Задачи на май');
+      expect(wrapper.text()).toContain('Местная дата — 1 мая');
+
+      vi.setSystemTime(new Date('2026-05-01T12:00:00Z'));
+      await wrapper.setProps({ requestedPlotId: 'home' });
+      await flushPromises();
+
+      expect(wrapper.get('section h2').text()).toBe('Задачи на май');
+      expect(wrapper.text()).not.toContain('Местная дата');
+    } finally {
+      deviceFormat.mockRestore();
+    }
+  });
+
   it('ignores late results from the previous plot and keeps the plan when weather fails', async () => {
     const repository = new MockGardenRepository(now);
     const seededTasks = await repository.getMonthlyTasks('dacha', '2026-05');
