@@ -116,12 +116,13 @@ describe('Monthly tasks', () => {
       .spyOn(repository, 'completeTask')
       .mockRejectedValueOnce(new Error('Offline'));
     const wrapper = await mountTasks(repository, 'dacha');
-    const checkbox = wrapper.get<HTMLInputElement>(
-      'input[aria-label="Отметить выполненной: Обработка яблони"]',
-    );
+    const row = wrapper.get('a[href="/tasks/system-treat-apples"]');
+    await wrapper.vm.$router.push('/tasks/system-treat-apples');
+    await flushPromises();
+    const action = wrapper.getComponent(TaskDetails).get('button');
     const body = new DOMWrapper(document.body);
     const initialHistory = await repository.getCareEvents('dacha');
-    checkbox.element.click();
+    await action.trigger('click');
     await flushPromises();
     let dialog = body.get('[role="dialog"]');
     expect(dialog.text()).toContain('Дата и время на участке');
@@ -131,7 +132,7 @@ describe('Monthly tasks', () => {
     expect(
       dialog.get<HTMLInputElement>('input[type="time"]').element.value,
     ).toBe('00:00');
-    expect(checkbox.element.checked).toBe(false);
+    expect(row.text()).not.toContain('Выполнена');
 
     await dialog
       .findAll('button')
@@ -142,7 +143,7 @@ describe('Monthly tasks', () => {
     expect(save).not.toHaveBeenCalled();
     expect(await repository.getCareEvents('dacha')).toEqual(initialHistory);
 
-    checkbox.element.click();
+    await action.trigger('click');
     await flushPromises();
     dialog = body.get('[role="dialog"]');
     const date = dialog.get<HTMLInputElement>('input[type="date"]');
@@ -171,7 +172,7 @@ describe('Monthly tasks', () => {
     expect(body.get('.error-notification [role="alert"]').text()).toContain(
       'Не удалось отметить задачу выполненной',
     );
-    expect(checkbox.element.checked).toBe(false);
+    expect(row.text()).not.toContain('Выполнена');
     expect(date.element.value).toBe('2026-05-01');
     expect(time.element.value).toBe('00:45');
     expect(product.element.value).toBe('Препарат');
@@ -186,11 +187,7 @@ describe('Monthly tasks', () => {
       dosage: 'Записанная дозировка',
     });
     expect(body.find('[role="dialog"]').exists()).toBe(false);
-    expect(
-      wrapper.get<HTMLInputElement>(
-        'input[aria-label="Выполнена: Обработка яблони"]',
-      ).element.checked,
-    ).toBe(true);
+    expect(row.text()).toContain('Выполнена');
   });
 
   it('marks an ordinary task only after saving and undoes the exact event', async () => {
@@ -206,24 +203,24 @@ describe('Monthly tasks', () => {
     const undo = vi.spyOn(repository, 'undoTaskCompletion');
     const wrapper = await mountTasks(repository, 'home');
     const title = 'Осмотреть места для будущих посадок';
-    const checkbox = wrapper.get<HTMLInputElement>(
-      `input[aria-label="Отметить выполненной: ${title}"]`,
-    );
-    checkbox.element.click();
-    checkbox.element.click();
+    const row = wrapper.get('a[href="/tasks/system-inspect-beds"]');
+    await wrapper.vm.$router.push('/tasks/system-inspect-beds');
+    await flushPromises();
+    const action = wrapper
+      .getComponent(TaskDetails)
+      .get<HTMLButtonElement>('button');
+    action.element.click();
+    action.element.click();
     await flushPromises();
     expect(save).toHaveBeenCalledExactlyOnceWith('system-inspect-beds', {
       performedAt: '2026-04-30T21:00:00Z',
     });
-    expect(checkbox.element.checked).toBe(false);
-    expect(checkbox.element.disabled).toBe(true);
+    expect(row.text()).not.toContain('Выполнена');
+    expect(action.element.disabled).toBe(true);
     deferred.resolve(undefined);
     await flushPromises();
 
-    expect(
-      wrapper.get<HTMLInputElement>(`input[aria-label="Выполнена: ${title}"]`)
-        .element.checked,
-    ).toBe(true);
+    expect(row.text()).toContain('Выполнена');
     const [event] = await repository.getCareEvents('home');
     const body = new DOMWrapper(document.body);
     expect(body.text()).toContain(`Задача «${title}» выполнена`);
@@ -236,11 +233,7 @@ describe('Monthly tasks', () => {
       'system-inspect-beds',
       event?.id,
     );
-    expect(
-      wrapper.get<HTMLInputElement>(
-        `input[aria-label="Отметить выполненной: ${title}"]`,
-      ).element.checked,
-    ).toBe(false);
+    expect(row.text()).not.toContain('Выполнена');
     expect(await repository.getCareEvents('home')).toEqual([]);
   });
 
@@ -253,24 +246,24 @@ describe('Monthly tasks', () => {
       .spyOn(repository, 'undoTaskCompletion')
       .mockRejectedValueOnce(new Error('Offline'));
     const wrapper = await mountTasks(repository, 'home');
-    const checkbox = wrapper.get<HTMLInputElement>(
-      'input[aria-label^="Отметить выполненной:"]',
-    );
-    checkbox.element.click();
+    const row = wrapper.get('a[href="/tasks/system-inspect-beds"]');
+    await wrapper.vm.$router.push('/tasks/system-inspect-beds');
+    await flushPromises();
+    const action = wrapper
+      .getComponent(TaskDetails)
+      .get<HTMLButtonElement>('button');
+    await action.trigger('click');
     await flushPromises();
     const body = new DOMWrapper(document.body);
     expect(body.get('[role="alert"]').text()).toContain(
       'Не удалось отметить задачу выполненной',
     );
-    expect(checkbox.element.checked).toBe(false);
-    expect(checkbox.element.disabled).toBe(false);
-    checkbox.element.click();
+    expect(row.text()).not.toContain('Выполнена');
+    expect(action.element.disabled).toBe(false);
+    await action.trigger('click');
     await flushPromises();
     expect(save).toHaveBeenCalledTimes(2);
-    const completed = wrapper.get<HTMLInputElement>(
-      'input[aria-label^="Выполнена:"]',
-    );
-    expect(completed.element.checked).toBe(true);
+    expect(row.text()).toContain('Выполнена');
 
     const undoButton = body
       .findAll('button')
@@ -280,15 +273,11 @@ describe('Monthly tasks', () => {
     expect(body.get('[role="alert"]').text()).toContain(
       'Не удалось отменить отметку',
     );
-    expect(completed.element.checked).toBe(true);
+    expect(row.text()).toContain('Выполнена');
     await undoButton?.trigger('click');
     await flushPromises();
     expect(undo).toHaveBeenCalledTimes(2);
-    expect(
-      wrapper.get<HTMLInputElement>(
-        'input[aria-label^="Отметить выполненной:"]',
-      ).element.checked,
-    ).toBe(false);
+    expect(row.text()).not.toContain('Выполнена');
   });
 
   it('opens task instructions and links back to the task plot', async () => {
@@ -304,9 +293,9 @@ describe('Monthly tasks', () => {
       'Осмотреть места для будущих посадок',
     );
     expect(details.text()).toContain('Проверьте освещённость');
-    expect(details.get('a[href="/tasks?plotId=home"]').text()).toBe(
-      'К списку задач',
-    );
+    expect(
+      details.get('a[href="/tasks?plotId=home"]').attributes('aria-label'),
+    ).toBe('К списку задач');
   });
 
   it('shows a user task without an instruction and handles an unknown task', async () => {
@@ -327,7 +316,9 @@ describe('Monthly tasks', () => {
     await wrapper.vm.$router.push('/tasks/missing');
     await flushPromises();
     expect(details.get('[role="status"]').text()).toBe('Задача не найдена');
-    expect(details.get('a[href="/tasks"]').text()).toBe('К списку задач');
+    expect(details.get('a[href="/tasks"]').attributes('aria-label')).toBe(
+      'К списку задач',
+    );
   });
 
   it('offers a working garden link when there are no plots', async () => {
@@ -526,11 +517,11 @@ describe('Monthly tasks', () => {
     });
     expect(
       wrapper
-        .findAll('section li')
+        .findAll('section [role="listitem"]')
         .slice(0, 4)
         .map((row) => [
           row.get('time').attributes('datetime'),
-          row.get('a').text(),
+          row.get('a').text().replace(row.get('time').text(), '').trim(),
         ]),
     ).toEqual([
       ['2026-05-05', 'Осмотреть яблони'],
@@ -556,7 +547,7 @@ describe('Monthly tasks', () => {
     await dialog.get('form').trigger('submit');
     await flushPromises();
 
-    expect(wrapper.findAll('section li')).toHaveLength(101);
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(101);
     expect(wrapper.text()).toContain(title);
     const done = vi.fn();
     wrapper
@@ -564,10 +555,12 @@ describe('Monthly tasks', () => {
       .vm.$emit('load', { side: 'end', done });
     await flushPromises();
 
-    const rows = wrapper.findAll('section li');
+    const rows = wrapper.findAll('section [role="listitem"]');
     expect(done).toHaveBeenCalledWith('empty');
     expect(rows).toHaveLength(111);
-    expect(rows.filter((row) => row.get('a').text() === title)).toHaveLength(1);
+    expect(
+      rows.filter((row) => row.get('a').text().endsWith(title)),
+    ).toHaveLength(1);
     expect(rows.at(-1)?.get('time').attributes('datetime')).toBe('2026-05-29');
   });
 });

@@ -2,30 +2,30 @@ import { expect, test } from '@playwright/test';
 
 const now = new Date('2026-04-30T21:00:00Z');
 
-test('opens a task instruction, restores its plot and undoes completion above the navigation at 390 px', async ({
+test('opens task details from the timeline and undoes completion above the navigation at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(now);
   await page.goto('/tasks?plotId=home');
   const title = 'Осмотреть места для будущих посадок';
-  await page.getByRole('link', { name: title, exact: true }).click();
+  const home = page.getByRole('button', { name: 'Дом', exact: true });
+  const dacha = page.getByRole('button', { name: 'Дача', exact: true });
+  await expect(home).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+  await expect(dacha).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+  const row = page.getByRole('listitem').filter({ hasText: title });
+  await expect(row.getByRole('checkbox')).toHaveCount(0);
+  await row.getByRole('link').getByText('08.05', { exact: true }).click();
   await expect(page).toHaveURL(/\/tasks\/system-inspect-beds$/);
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
   await expect(
     page.getByText('Проверьте освещённость', { exact: false }),
   ).toBeVisible();
-  await page.getByRole('link', { name: 'К списку задач' }).click();
-  await expect(page).toHaveURL(/\/tasks\?plotId=home$/);
-  await expect(
-    page.getByRole('button', { name: 'Дом', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
-
-  const row = page.getByRole('listitem').filter({ hasText: title });
-  await row
-    .getByRole('checkbox', { name: `Отметить выполненной: ${title}` })
-    .click();
-  await expect(row.getByRole('checkbox')).toBeChecked();
-  await expect(page).toHaveURL(/\/tasks\?plotId=home$/);
+  const back = page.getByRole('link', { name: 'К списку задач' });
+  await expect(back).toHaveText('');
+  await expect(back).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const completion = page.getByRole('button', { name: 'Отметить выполненной' });
+  await completion.click();
+  await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
   const undo = page.getByRole('button', { name: 'Отменить', exact: true });
   await expect(undo).toBeInViewport();
   const undoBounds = await undo.boundingBox();
@@ -36,16 +36,17 @@ test('opens a task instruction, restores its plot and undoes completion above th
     throw new Error('Missing undo or navigation bounds');
   expect(undoBounds.y + undoBounds.height).toBeLessThanOrEqual(navBounds.y);
   await undo.click();
-  await expect(row.getByRole('checkbox')).not.toBeChecked();
+  await expect(page.getByText('Открыта', { exact: true })).toBeVisible();
 
-  await row.getByRole('link', { name: title, exact: true }).click();
-  await page.getByRole('button', { name: 'Отметить выполненной' }).click();
+  await completion.click();
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'К списку задач' }).click();
-  await expect(row.getByRole('checkbox')).toBeChecked();
+  await back.click();
+  await expect(page).toHaveURL(/\/tasks\?plotId=home$/);
+  await expect(home).toHaveAttribute('aria-pressed', 'true');
+  await expect(row.getByRole('link', { name: /Выполнена/ })).toBeVisible();
 });
 
-test('cancels a treatment from the list and saves it from the task details at 390 px', async ({
+test('cancels and records a treatment from the task details at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(now);
@@ -53,16 +54,16 @@ test('cancels a treatment from the list and saves it from the task details at 39
   const title = 'Обработка яблони';
   const row = page.getByRole('listitem').filter({ hasText: title });
   const dialog = page.getByRole('dialog', { name: 'Записать обработку' });
-  await row.getByRole('checkbox').click();
+  await row.getByRole('link').click();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  const completion = page.getByRole('button', { name: 'Отметить выполненной' });
+  await completion.click();
   await expect(dialog).toBeVisible();
-  await expect(row.getByRole('checkbox')).not.toBeChecked();
   await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(row.getByRole('checkbox')).not.toBeChecked();
+  await expect(page.getByText('Открыта', { exact: true })).toBeVisible();
 
-  await row.getByRole('link', { name: title, exact: true }).click();
-  await expect(page.getByRole('heading', { name: title })).toBeVisible();
-  await page.getByRole('button', { name: 'Отметить выполненной' }).click();
+  await completion.click();
   await expect(dialog.getByText('Дата и время на участке')).toBeVisible();
   await expect(dialog.getByLabel('Дата', { exact: true })).toHaveValue(
     '2026-05-01',
@@ -79,5 +80,5 @@ test('cancels a treatment from the list and saves it from the task details at 39
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'К списку задач' }).click();
-  await expect(row.getByRole('checkbox')).toBeChecked();
+  await expect(row.getByRole('link', { name: /Выполнена/ })).toBeVisible();
 });

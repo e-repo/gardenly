@@ -71,23 +71,23 @@ function markTask(): void {
 
 <template>
   <div>
-    <v-btn
-      :to="backLink"
-      variant="text"
-      color="primary"
-      prepend-icon="mdi-arrow-left"
-      min-height="44"
-      class="mb-3"
-    >
-      {{ $t('pages.tasks.details.back') }}
-    </v-btn>
-    <h1 class="text-h5 pb-5 task-details__title">
-      {{
-        state.status === 'ready'
-          ? state.details.task.title
-          : $t('pages.tasks.details.title')
-      }}
-    </h1>
+    <div class="d-flex align-start ga-2">
+      <v-btn
+        icon="mdi-arrow-left"
+        :to="backLink"
+        :active="false"
+        variant="text"
+        color="blue-grey-darken-2"
+        :aria-label="$t('pages.tasks.details.back')"
+      />
+      <h1 class="text-h5 pb-5 pt-2 flex-grow-1 task-details__title">
+        {{
+          state.status === 'ready'
+            ? state.details.task.title
+            : $t('pages.tasks.details.title')
+        }}
+      </h1>
+    </div>
     <div
       v-if="state.status === 'loading'"
       class="d-flex align-center ga-3"

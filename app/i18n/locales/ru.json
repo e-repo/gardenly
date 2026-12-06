@@ -160,8 +160,6 @@
       },
       "completion": {
         "mark": "Отметить выполненной",
-        "markTask": "Отметить выполненной: {title}",
-        "completedTask": "Выполнена: {title}",
         "notice": "Задача «{title}» выполнена",
         "undo": "Отменить"
       },

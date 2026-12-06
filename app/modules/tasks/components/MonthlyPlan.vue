@@ -5,7 +5,6 @@ import type { MonthlyTasksPage, Plot, Task } from '~/domain/garden';
 import { compareTaskOrder } from '~/domain/task-order';
 import { useTaskCompletionStore } from '../task-completion-store';
 import TaskCreateDialog from './TaskCreateDialog.vue';
-import TaskTreatmentDialog from './TaskTreatmentDialog.vue';
 
 type Plan =
   { status: 'loading' | 'error' } | ({ status: 'ready' } & MonthlyTasksPage);
@@ -13,7 +12,6 @@ type Plan =
 const props = defineProps<{ plot: Plot }>();
 const repository = useGardenRepository();
 const completion = useTaskCompletionStore();
-const treatment = shallowRef<{ task: Task; timeZone: string } | null>(null);
 const { locale } = useI18n();
 const plan = shallowRef<Plan>({ status: 'loading' });
 const reload = shallowRef(0);
@@ -43,7 +41,6 @@ watch(
   () => props.plot.id,
   () => {
     observedAt.value = new Date();
-    treatment.value = null;
   },
   { flush: 'sync' },
 );
@@ -130,20 +127,6 @@ function showCreatedTask(task: Task): void {
 
   plan.value = { ...plan.value, tasks: mergeTasks(plan.value.tasks, [task]) };
 }
-
-function markTask(task: Task): void {
-  if (
-    completion.status(task) === 'completed' ||
-    completion.pending.has(task.id)
-  ) {
-    return;
-  }
-  if (task.type === 'treatment') {
-    treatment.value = { task, timeZone: props.plot.location.timezone };
-  } else {
-    void completion.complete(task);
-  }
-}
 </script>
 
 <template>
@@ -194,48 +177,53 @@ function markTask(task: Task): void {
       <p v-if="plan.tasks.length === 0 && !plan.nextPageToken">
         {{ $t('pages.tasks.emptyPlan') }}
       </p>
-      <ul v-if="plan.tasks.length > 0" class="monthly-plan__list">
-        <li
+      <v-timeline
+        v-if="plan.tasks.length > 0"
+        role="list"
+        direction="vertical"
+        side="end"
+        density="compact"
+        line-color="teal-lighten-3"
+        :line-thickness="1"
+        truncate-line="both"
+        dot-color="primary"
+        fill-dot
+        :size="8"
+        class="monthly-plan__timeline"
+      >
+        <v-timeline-item
           v-for="task in plan.tasks"
           :key="task.id"
-          class="monthly-plan__task py-2"
+          role="listitem"
         >
-          <time :datetime="task.date" class="text-body-2 text-no-wrap">
-            {{
-              $t('pages.tasks.date', {
-                day: task.date.slice(8),
-                month: task.date.slice(5, 7),
-              })
-            }}
-          </time>
           <RouterLink
             :to="`/tasks/${encodeURIComponent(task.id)}`"
-            class="text-primary"
+            class="monthly-plan__task"
           >
-            {{ task.title }}
+            <time :datetime="task.date" class="text-body-2 text-no-wrap">
+              {{
+                $t('pages.tasks.date', {
+                  day: task.date.slice(8),
+                  month: task.date.slice(5, 7),
+                })
+              }}
+            </time>
+            <span class="monthly-plan__task-title">{{ task.title }}</span>
+            <template v-if="completion.status(task) === 'completed'">
+              <v-icon icon="mdi-check" size="small" color="primary" />
+              <span class="d-sr-only">{{
+                $t('pages.tasks.details.statuses.completed')
+              }}</span>
+            </template>
+            <v-icon
+              v-else
+              icon="mdi-chevron-right"
+              size="small"
+              color="blue-grey-darken-2"
+            />
           </RouterLink>
-          <!-- A canceled native click can only reset the old input. -->
-          <v-checkbox-btn
-            :key="completion.status(task)"
-            :aria-label="
-              $t(
-                completion.status(task) === 'completed'
-                  ? 'pages.tasks.completion.completedTask'
-                  : 'pages.tasks.completion.markTask',
-                { title: task.title },
-              )
-            "
-            :model-value="completion.status(task) === 'completed'"
-            :disabled="
-              completion.pending.has(task.id) ||
-              completion.status(task) === 'completed'
-            "
-            color="primary"
-            class="monthly-plan__check"
-            @click.prevent="markTask(task)"
-          />
-        </li>
-      </ul>
+        </v-timeline-item>
+      </v-timeline>
       <v-infinite-scroll
         v-if="plan.nextPageToken"
         :key="`${plot.id}:${month}`"
@@ -264,12 +252,6 @@ function markTask(task: Task): void {
         </template>
       </v-infinite-scroll>
     </v-card-text>
-    <TaskTreatmentDialog
-      v-if="treatment"
-      :task="treatment.task"
-      :time-zone="treatment.timeZone"
-      @close="treatment = null"
-    />
   </v-card>
 </template>
 
@@ -278,8 +260,23 @@ function markTask(task: Task): void {
   border-color: rgb(var(--v-theme-teal-lighten-3));
 }
 
-.monthly-plan__list {
-  list-style: none;
+.monthly-plan__timeline.v-timeline {
+  row-gap: 0;
+}
+
+.monthly-plan__timeline.v-timeline--vertical.v-timeline--side-end
+  :deep(.v-timeline-item .v-timeline-item__body) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-block: 0;
+  /* Vuetify also sets inline padding through its alternating-item selectors. */
+  padding-inline-start: 8px !important;
+}
+
+.monthly-plan__timeline.v-timeline--vertical.v-timeline--side-end
+  :deep(.v-timeline-item .v-timeline-divider) {
+  padding-block: 0;
+  pointer-events: none;
 }
 
 .monthly-plan__pagination {
@@ -289,18 +286,27 @@ function markTask(task: Task): void {
 
 .monthly-plan__task {
   display: grid;
-  grid-template-columns: 4ch minmax(0, 1fr) 44px;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  min-block-size: 44px;
+  margin-inline-start: -16px;
+  padding-block: 6px;
+  padding-inline: 24px 4px;
+  color: rgb(var(--v-theme-blue-grey-darken-4));
+  text-decoration: none;
+}
+
+.monthly-plan__task:hover {
+  background: rgb(var(--v-theme-teal-lighten-5));
+}
+
+.monthly-plan__task:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: -2px;
+}
+
+.monthly-plan__task-title {
   overflow-wrap: anywhere;
-}
-
-.monthly-plan__check {
-  --v-selection-control-size: 44px;
-  min-height: 44px;
-}
-
-.monthly-plan__task + .monthly-plan__task {
-  border-block-start: thin solid rgb(var(--v-theme-teal-lighten-3));
 }
 </style>
