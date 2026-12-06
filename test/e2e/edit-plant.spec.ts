@@ -55,6 +55,9 @@ test('wraps the plot location and keeps the detail actions usable at 390 px', as
   await page.goBack();
   await back.click();
   await expect(page).toHaveURL('/garden');
+  await expect(
+    page.getByRole('group', { name: 'Действия экрана' }),
+  ).toHaveCount(0);
 });
 
 test('edits a planting at 390 px and returns to the updated row', async ({
@@ -64,7 +67,17 @@ test('edits a planting at 390 px and returns to the updated row', async ({
   const timeOrigin = await page.evaluate(() => performance.timeOrigin);
   const saveButton = page.getByRole('button', { name: save });
   const cancel = page.getByRole('button', { name: 'Отмена' });
-  const back = page.getByRole('button', { name: 'К участку' });
+  const actions = page.getByRole('group', { name: 'Действия экрана' });
+  const back = actions.getByRole('button', { name: 'К участку' });
+  await expect(actions).toHaveCSS('position', 'fixed');
+  await expect(actions).toHaveCSS('background-color', 'rgb(224, 242, 241)');
+  await expect
+    .poll(() => actions.boundingBox())
+    .toMatchObject({
+      x: 0,
+      y: 0,
+      width: 390,
+    });
   await expect(
     page.getByRole('heading', { level: 1, name: 'Редактирование посадки' }),
   ).toBeVisible();
