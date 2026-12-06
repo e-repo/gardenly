@@ -24,9 +24,11 @@ test('opens task details from the timeline and undoes completion above the navig
   await expect(
     page.getByText('Проверьте освещённость', { exact: false }),
   ).toBeVisible();
-  const back = page.getByRole('link', { name: 'К списку задач' });
+  const actions = page.getByRole('group', { name: 'Действия экрана' });
+  await expect(actions).toHaveCSS('background-color', 'rgb(224, 242, 241)');
+  await expect(actions.getByRole('heading')).toHaveCount(0);
+  const back = actions.getByRole('link', { name: 'К списку задач' });
   await expect(back).toHaveText('');
-  await expect(back).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const completion = page.getByRole('button', { name: 'Отметить выполненной' });
   const card = page.getByRole('region', { name: title });
   const cardBounds = await card.boundingBox();
