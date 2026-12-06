@@ -17,7 +17,7 @@ const chunkGap = computed(() => Math.min(4, 100 / props.total));
   <div class="d-flex align-center ga-2 mb-3 text-blue-grey-darken-4">
     <v-progress-linear
       class="flex-grow-1"
-      color="blue-grey-darken-4"
+      color="primary"
       height="8"
       :model-value="completed"
       :max="total"
