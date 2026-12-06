@@ -101,6 +101,16 @@ export interface NewTaskInput {
   date: string;
 }
 
+export interface MonthlyTasksPage {
+  tasks: Task[];
+  nextPageToken?: string;
+}
+
+export interface MonthlyTasksPageRequest {
+  pageSize?: number;
+  pageToken?: string;
+}
+
 export interface CareEvent {
   id: string;
   plotId: string;
@@ -154,7 +164,11 @@ export interface GardenRepository {
   ): Promise<PlantsPage>;
   getCultures(): Promise<Culture[]>;
   getCurrentWeather(plotId: string): Promise<WeatherForecast | null>;
-  getMonthlyTasks(plotId: string, month: string): Promise<Task[]>;
+  getMonthlyTasks(
+    plotId: string,
+    month: string,
+    page?: MonthlyTasksPageRequest,
+  ): Promise<MonthlyTasksPage>;
   createTask(input: NewTaskInput): Promise<Task>;
   getCareEvents(plotId: string): Promise<CareEvent[]>;
 }

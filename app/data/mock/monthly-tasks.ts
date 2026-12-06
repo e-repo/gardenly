@@ -3,6 +3,25 @@ import type { Plot, Task } from '~/domain/garden';
 
 type TaskTemplate = Pick<Task, 'id' | 'title' | 'type'> & { day: string };
 
+const demoRows = [
+  { day: '21', title: 'Проверить опоры у яблонь' },
+  { day: '23', title: 'Осмотреть кусты смородины' },
+  { day: '25', title: 'Проверить влажность почвы у роз' },
+  { day: '27', title: 'Осмотреть кроны груш' },
+] as const;
+
+const dachaDemoTasks = Array.from({ length: 107 }, (_, index): TaskTemplate => {
+  const row = demoRows[index % demoRows.length] ?? demoRows[0];
+  const number = index + 1;
+
+  return {
+    id: `system-dacha-demo-${String(number).padStart(3, '0')}`,
+    title: `${row.title} — зона ${String(Math.floor(index / demoRows.length) + 1)}`,
+    day: row.day,
+    type: 'inspection',
+  };
+});
+
 const templatesByPlot: Record<string, TaskTemplate[] | undefined> = {
   dacha: [
     {
@@ -23,6 +42,7 @@ const templatesByPlot: Record<string, TaskTemplate[] | undefined> = {
       title: 'Санитарная обрезка смородины',
       type: 'pruning',
     },
+    ...dachaDemoTasks,
   ],
   home: [
     {

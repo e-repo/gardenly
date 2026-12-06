@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { localCalendarDate } from '~/domain/calendar';
-import type { Plot, Task } from '~/domain/garden';
+import type { MonthlyTasksPage, Plot, Task } from '~/domain/garden';
+import { compareTaskOrder } from '~/domain/task-order';
 import TaskCreateDialog from './TaskCreateDialog.vue';
 
 type Plan =
-  { status: 'loading' | 'error' } | { status: 'ready'; tasks: Task[] };
+  { status: 'loading' | 'error' } | ({ status: 'ready' } & MonthlyTasksPage);
 
 const props = defineProps<{ plot: Plot }>();
 const repository = useGardenRepository();
@@ -16,6 +17,7 @@ const month = computed(() =>
   localCalendarDate(observedAt.value, props.plot.location.timezone).slice(0, 7),
 );
 const monthNumber = computed(() => month.value.slice(5));
+let activeRead: { plotId: string; month: string } | undefined;
 
 watch(
   () => props.plot.id,
@@ -28,25 +30,72 @@ watch(
 watch(
   [() => props.plot.id, month, reload],
   async ([plotId, requestedMonth], _previous, onCleanup) => {
-    const request = new AbortController();
+    const read = { plotId, month: requestedMonth };
+    activeRead = read;
     onCleanup(() => {
-      request.abort();
+      activeRead = undefined;
     });
     plan.value = { status: 'loading' };
 
     try {
-      const tasks = await repository.getMonthlyTasks(plotId, requestedMonth);
-      if (!request.signal.aborted) {
-        plan.value = { status: 'ready', tasks };
+      const page = await repository.getMonthlyTasks(plotId, requestedMonth);
+      if (activeRead === read) {
+        plan.value = { status: 'ready', ...page };
       }
     } catch {
-      if (!request.signal.aborted) {
+      if (activeRead === read) {
         plan.value = { status: 'error' };
       }
     }
   },
   { immediate: true },
 );
+
+function mergeTasks(current: Task[], incoming: Task[]): Task[] {
+  const tasksById = new Map(current.map((task) => [task.id, task]));
+  for (const task of incoming) {
+    tasksById.set(task.id, task);
+  }
+  return [...tasksById.values()].sort(compareTaskOrder);
+}
+
+async function loadMore({
+  done,
+}: {
+  done: (status: 'ok' | 'empty' | 'error') => void;
+}): Promise<void> {
+  const read = activeRead;
+  const pageToken =
+    plan.value.status === 'ready' ? plan.value.nextPageToken : undefined;
+  if (!read || !pageToken) {
+    done('empty');
+    return;
+  }
+
+  try {
+    const page = await repository.getMonthlyTasks(read.plotId, read.month, {
+      pageToken,
+    });
+    const current = plan.value;
+    if (
+      activeRead !== read ||
+      current.status !== 'ready' ||
+      current.nextPageToken !== pageToken
+    ) {
+      done('empty');
+      return;
+    }
+
+    plan.value = {
+      status: 'ready',
+      ...page,
+      tasks: mergeTasks(current.tasks, page.tasks),
+    };
+    done(page.nextPageToken ? 'ok' : 'empty');
+  } catch {
+    done(activeRead === read ? 'error' : 'empty');
+  }
+}
 
 function showCreatedTask(task: Task): void {
   if (task.plotId !== props.plot.id || task.date.slice(0, 7) !== month.value) {
@@ -58,9 +107,7 @@ function showCreatedTask(task: Task): void {
     return;
   }
 
-  const tasks = [...plan.value.tasks.filter(({ id }) => id !== task.id), task];
-  tasks.sort((first, second) => first.date.localeCompare(second.date));
-  plan.value = { status: 'ready', tasks };
+  plan.value = { ...plan.value, tasks: mergeTasks(plan.value.tasks, [task]) };
 }
 </script>
 
@@ -106,8 +153,10 @@ function showCreatedTask(task: Task): void {
       </v-card-actions>
     </template>
     <v-card-text v-else-if="plan.status === 'ready'">
-      <p v-if="plan.tasks.length === 0">{{ $t('pages.tasks.emptyPlan') }}</p>
-      <ul v-else class="monthly-plan__list">
+      <p v-if="plan.tasks.length === 0 && !plan.nextPageToken">
+        {{ $t('pages.tasks.emptyPlan') }}
+      </p>
+      <ul v-if="plan.tasks.length > 0" class="monthly-plan__list">
         <li
           v-for="task in plan.tasks"
           :key="task.id"
@@ -124,6 +173,33 @@ function showCreatedTask(task: Task): void {
           <span>{{ task.title }}</span>
         </li>
       </ul>
+      <v-infinite-scroll
+        v-if="plan.nextPageToken"
+        :key="`${plot.id}:${month}`"
+        :margin="120"
+        class="monthly-plan__pagination"
+        @load="loadMore"
+      >
+        <template #loading>
+          <div class="d-flex align-center ga-2" role="status">
+            <v-progress-circular indeterminate color="primary" :size="20" />
+            {{ $t('pages.tasks.loadingMore') }}
+          </div>
+        </template>
+        <template #error="{ props: retryProps }">
+          <div>
+            <p role="alert">{{ $t('pages.tasks.loadMoreError') }}</p>
+            <v-btn
+              v-bind="retryProps"
+              variant="text"
+              color="primary"
+              :height="44"
+            >
+              {{ $t('pages.tasks.retry') }}
+            </v-btn>
+          </div>
+        </template>
+      </v-infinite-scroll>
     </v-card-text>
   </v-card>
 </template>
@@ -135,6 +211,11 @@ function showCreatedTask(task: Task): void {
 
 .monthly-plan__list {
   list-style: none;
+}
+
+.monthly-plan__pagination {
+  overflow: visible;
+  overflow-anchor: none;
 }
 
 .monthly-plan__task {

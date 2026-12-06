@@ -4,6 +4,8 @@ import type {
   Culture,
   CultureCategory,
   GardenRepository,
+  MonthlyTasksPage,
+  MonthlyTasksPageRequest,
   NewPlantInput,
   NewPlotInput,
   NewTaskInput,
@@ -20,6 +22,7 @@ import type {
   WeatherForecast,
 } from '~/domain/garden';
 import { isCalendarDate } from '~/domain/calendar';
+import { compareTaskOrder } from '~/domain/task-order';
 import careEventsData from './mock/care-events.json';
 import culturesData from './mock/cultures.json';
 import { createSystemTaskExamples } from './mock/monthly-tasks';
@@ -42,6 +45,18 @@ const cultureNameById = new Map(
 );
 
 const DEFAULT_PLANTS_PAGE_SIZE = 10;
+const MAX_MONTHLY_TASKS_PAGE_SIZE = 100;
+
+function monthlyTasksPageSize(requestedSize = 0): number | undefined {
+  if (!Number.isInteger(requestedSize) || requestedSize < 0) {
+    return undefined;
+  }
+
+  return Math.min(
+    requestedSize || MAX_MONTHLY_TASKS_PAGE_SIZE,
+    MAX_MONTHLY_TASKS_PAGE_SIZE,
+  );
+}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && Boolean(value.trim());
@@ -174,6 +189,8 @@ export class MockGardenRepository implements GardenRepository {
   private readonly plots: Plot[] = structuredClone(plotsData as Plot[]);
   private plants: Plant[] = structuredClone(plantsData);
   private tasks: Task[];
+  private readonly taskByPageToken = new Map<string, Task>();
+  private readonly pageTokenByTaskId = new Map<string, string>();
   private plotCounter = 0;
   private plantCounter = 0;
   private taskCounter = 0;
@@ -409,14 +426,54 @@ export class MockGardenRepository implements GardenRepository {
     return Promise.resolve(structuredClone(plotCareEvents));
   }
 
-  getMonthlyTasks(plotId: string, month: string): Promise<Task[]> {
+  getMonthlyTasks(
+    plotId: string,
+    month: string,
+    page: MonthlyTasksPageRequest = {},
+  ): Promise<MonthlyTasksPage> {
+    const pageSize = monthlyTasksPageSize(page.pageSize);
+    if (pageSize === undefined) {
+      return Promise.reject(new Error('Некорректный размер страницы задач'));
+    }
+
+    const cursor = page.pageToken
+      ? this.taskByPageToken.get(page.pageToken)
+      : undefined;
+    if (
+      page.pageToken &&
+      (cursor?.plotId !== plotId || cursor.date.slice(0, 7) !== month)
+    ) {
+      return Promise.reject(new Error('Некорректный токен страницы задач'));
+    }
+
     const tasks = this.tasks
       .filter(
-        (task) => task.plotId === plotId && task.date.slice(0, 7) === month,
+        (task) =>
+          task.plotId === plotId &&
+          task.date.slice(0, 7) === month &&
+          (!cursor || compareTaskOrder(task, cursor) > 0),
       )
-      .sort((first, second) => first.date.localeCompare(second.date));
+      .sort(compareTaskOrder);
 
-    return Promise.resolve(structuredClone(tasks));
+    const result: MonthlyTasksPage = {
+      tasks: structuredClone(tasks.slice(0, pageSize)),
+    };
+    const last = tasks[pageSize - 1];
+    if (tasks.length > pageSize && last) {
+      result.nextPageToken = this.pageTokenForTask(last);
+    }
+    return Promise.resolve(result);
+  }
+
+  private pageTokenForTask(task: Task): string {
+    const existing = this.pageTokenByTaskId.get(task.id);
+    if (existing) {
+      return existing;
+    }
+    const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    this.pageTokenByTaskId.set(task.id, token);
+    this.taskByPageToken.set(token, task);
+    return token;
   }
 
   createTask(input: NewTaskInput): Promise<Task> {

@@ -10,7 +10,7 @@ describe('Monthly task repository', () => {
     const dacha = await repository.getMonthlyTasks('dacha', '2026-05');
     const home = await repository.getMonthlyTasks('home', '2026-05');
 
-    expect(dacha).toEqual([
+    expect(dacha.tasks.slice(0, 3)).toEqual([
       expect.objectContaining({
         source: 'system',
         title: 'Осмотреть яблони',
@@ -27,7 +27,7 @@ describe('Monthly task repository', () => {
         date: '2026-05-19',
       }),
     ]);
-    expect(home).toEqual([
+    expect(home.tasks).toEqual([
       expect.objectContaining({
         source: 'system',
         title: 'Осмотреть места для будущих посадок',
@@ -36,7 +36,7 @@ describe('Monthly task repository', () => {
     ]);
     await expect(
       repository.getMonthlyTasks('dacha', '2026-04'),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual({ tasks: [] });
     const userTask = await repository.createTask({
       plotId: 'home',
       title: 'My work',
@@ -44,7 +44,93 @@ describe('Monthly task repository', () => {
     });
     await expect(
       repository.getMonthlyTasks('home', '2026-05'),
-    ).resolves.toEqual([...home, userTask]);
+    ).resolves.toEqual({ tasks: [...home.tasks, userTask] });
+  });
+
+  it('returns the demonstration plan as 100 tasks and a final page of 10', async () => {
+    const repository = new MockGardenRepository(
+      new Date('2026-05-01T00:00:00Z'),
+    );
+    const first = await repository.getMonthlyTasks('dacha', '2026-05', {
+      pageSize: 0,
+    });
+    expect(first.tasks).toHaveLength(100);
+    const pageToken = first.nextPageToken;
+    if (!pageToken)
+      throw new Error('Expected a continuation for the demonstration plan');
+
+    const last = await repository.getMonthlyTasks('dacha', '2026-05', {
+      pageToken,
+    });
+    expect(last.tasks).toHaveLength(10);
+    expect(last.nextPageToken).toBeUndefined();
+    const all = [...first.tasks, ...last.tasks];
+    expect(new Set(all.map(({ id }) => id)).size).toBe(110);
+    const dates = all.map(({ date }) => date);
+    expect(dates).toEqual([...dates].sort());
+
+    const oversized = await repository.getMonthlyTasks('dacha', '2026-05', {
+      pageSize: 500,
+    });
+    expect(oversized).toEqual(first);
+  });
+
+  it('continues after the same task when an earlier task is inserted and the page size changes', async () => {
+    const repository = new MockGardenRepository(
+      new Date('2026-05-01T00:00:00Z'),
+    );
+    const first = await repository.getMonthlyTasks('dacha', '2026-05', {
+      pageSize: 1,
+    });
+    const pageToken = first.nextPageToken;
+    if (!pageToken) throw new Error('Expected a continuation');
+    await repository.createTask({
+      plotId: 'dacha',
+      title: 'Earlier task',
+      date: '2026-05-01',
+    });
+
+    const next = await repository.getMonthlyTasks('dacha', '2026-05', {
+      pageToken,
+      pageSize: 2,
+    });
+    expect(next.tasks.map(({ id }) => id)).toEqual([
+      'system-inspect-roses',
+      'system-prune-currants',
+    ]);
+  });
+
+  it('rejects invalid page requests and tokens for another plot or month', async () => {
+    const repository = new MockGardenRepository(
+      new Date('2026-05-01T00:00:00Z'),
+    );
+    const { nextPageToken } = await repository.getMonthlyTasks(
+      'dacha',
+      '2026-05',
+    );
+    if (!nextPageToken) throw new Error('Expected a continuation');
+
+    await expect(
+      repository.getMonthlyTasks('home', '2026-05', {
+        pageToken: nextPageToken,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      repository.getMonthlyTasks('dacha', '2026-06', {
+        pageToken: nextPageToken,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      repository.getMonthlyTasks('dacha', '2026-05', {
+        pageToken: 'unknown-token',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      repository.getMonthlyTasks('dacha', '2026-05', { pageSize: -1 }),
+    ).rejects.toThrow();
+    await expect(
+      repository.getMonthlyTasks('dacha', '2026-05', { pageSize: 0.5 }),
+    ).rejects.toThrow();
   });
 
   it('uses the selected time zone at the month boundary', () => {
@@ -80,16 +166,16 @@ describe('Monthly task repository', () => {
 
     await expect(
       repository.getMonthlyTasks('dacha', '2040-05'),
-    ).resolves.toEqual([early, late]);
+    ).resolves.toEqual({ tasks: [early, late] });
     await expect(
       repository.getMonthlyTasks('dacha', '2040-06'),
-    ).resolves.toEqual([otherMonth]);
+    ).resolves.toEqual({ tasks: [otherMonth] });
     await expect(
       repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toEqual([otherPlot]);
+    ).resolves.toEqual({ tasks: [otherPlot] });
     await expect(
       repository.getMonthlyTasks('missing', '2040-05'),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual({ tasks: [] });
   });
 
   it('creates a trimmed user task and returns independent snapshots', async () => {
@@ -109,13 +195,13 @@ describe('Monthly task repository', () => {
     });
     const expected = { ...created };
     created.title = 'Changed creation result';
-    const snapshot = await repository.getMonthlyTasks('home', '2040-02');
-    expect(snapshot).toEqual([expected]);
-    Object.assign(snapshot[0] ?? {}, { title: 'Changed read result' });
-    snapshot.pop();
+    const { tasks } = await repository.getMonthlyTasks('home', '2040-02');
+    expect(tasks).toEqual([expected]);
+    Object.assign(tasks[0] ?? {}, { title: 'Changed read result' });
+    tasks.pop();
     await expect(
       repository.getMonthlyTasks('home', '2040-02'),
-    ).resolves.toEqual([expected]);
+    ).resolves.toEqual({ tasks: [expected] });
   });
 
   it.each([
@@ -139,7 +225,7 @@ describe('Monthly task repository', () => {
       ).rejects.toThrow();
       await expect(
         repository.getMonthlyTasks('dacha', '2040-05'),
-      ).resolves.toEqual([existing]);
+      ).resolves.toEqual({ tasks: [existing] });
     },
   );
 
@@ -154,10 +240,10 @@ describe('Monthly task repository', () => {
     ).rejects.toThrow();
     await expect(
       repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual({ tasks: [] });
     await expect(
       repository.getMonthlyTasks('missing', '2040-05'),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual({ tasks: [] });
   });
 
   it('removes tasks when their plot is deleted', async () => {
@@ -170,6 +256,6 @@ describe('Monthly task repository', () => {
     await repository.deletePlot('home');
     await expect(
       repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual({ tasks: [] });
   });
 });

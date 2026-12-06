@@ -130,3 +130,46 @@ test('uses a compact plot selector for long names at 390 px', async ({
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 });
+
+test('loads the remaining tasks on scroll and retries a failed page at 390 px', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(now);
+  await page.goto('/tasks?plotId=dacha');
+  const plan = page.getByRole('region', { name: 'Задачи на май' });
+  const tasks = plan.getByRole('listitem');
+  await expect(tasks).toHaveCount(100);
+
+  await page.evaluate(() => {
+    const repository =
+      document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
+        .$gardenRepository;
+    if (!repository) throw new Error('Garden repository unavailable');
+    const readTasks = repository.getMonthlyTasks.bind(repository);
+    let failed = false;
+    repository.getMonthlyTasks = (plotId, month, pagination) => {
+      if (pagination?.pageToken && !failed) {
+        failed = true;
+        return Promise.reject(
+          new Error('Simulated failure reading the next page'),
+        );
+      }
+      return readTasks(plotId, month, pagination);
+    };
+  });
+
+  await tasks.nth(99).scrollIntoViewIfNeeded();
+  await expect(plan.getByRole('alert')).toHaveText(
+    'Не удалось загрузить следующие задачи.',
+  );
+  await expect(tasks).toHaveCount(100);
+  await plan.getByRole('button', { name: 'Повторить', exact: true }).click();
+
+  await expect(tasks).toHaveCount(110);
+  await expect(plan.getByRole('alert')).toHaveCount(0);
+  const rows = await tasks.allTextContents();
+  expect(new Set(rows).size).toBe(110);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});

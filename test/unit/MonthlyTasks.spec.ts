@@ -11,9 +11,13 @@ import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
-import { VApp } from 'vuetify/components';
+import { VApp, VInfiniteScroll } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
-import type { GardenRepository, Task, WeatherForecast } from '~/domain/garden';
+import type {
+  GardenRepository,
+  MonthlyTasksPage,
+  WeatherForecast,
+} from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
 import MonthlyTasks from '~/modules/tasks/components/MonthlyTasks.vue';
 import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
@@ -161,7 +165,7 @@ describe('Monthly tasks', () => {
   it('ignores late results from the previous plot and keeps the plan when weather fails', async () => {
     const repository = new MockGardenRepository(now);
     const seededTasks = await repository.getMonthlyTasks('dacha', '2026-05');
-    const latePlan = Promise.withResolvers<Task[]>();
+    const latePlan = Promise.withResolvers<MonthlyTasksPage>();
     const lateWeather = Promise.withResolvers<WeatherForecast | null>();
     vi.spyOn(repository, 'getMonthlyTasks').mockImplementationOnce(
       () => latePlan.promise,
@@ -237,7 +241,7 @@ describe('Monthly tasks', () => {
     const dialog = await openTaskForm(wrapper);
     const title = dialog.get<HTMLInputElement>('input[type="text"]');
     const date = dialog.get<HTMLInputElement>('input[type="date"]');
-    await title.setValue('  Проверить опоры  ');
+    await title.setValue('  Подготовить садовый инструмент  ');
     await date.setValue('2026-05-10');
 
     await dialog.get('form').trigger('submit');
@@ -246,36 +250,64 @@ describe('Monthly tasks', () => {
     expect(alerts.map((alert) => alert.text())).toContain(
       'Не удалось сохранить задачу. Попробуйте ещё раз.',
     );
-    expect(title.element.value).toBe('  Проверить опоры  ');
+    expect(title.element.value).toBe('  Подготовить садовый инструмент  ');
     expect(date.element.value).toBe('2026-05-10');
-    expect(wrapper.text()).not.toContain('Проверить опоры');
+    expect(wrapper.text()).not.toContain('Подготовить садовый инструмент');
 
     await dialog.get('form').trigger('submit');
     await flushPromises();
     expect(createTask).toHaveBeenCalledTimes(2);
     expect(createTask).toHaveBeenLastCalledWith({
       plotId: 'dacha',
-      title: 'Проверить опоры',
+      title: 'Подготовить садовый инструмент',
       date: '2026-05-10',
     });
     expect(
       wrapper
         .findAll('section li')
+        .slice(0, 4)
         .map((row) => [
           row.get('time').attributes('datetime'),
           row.get('span').text(),
         ]),
     ).toEqual([
       ['2026-05-05', 'Осмотреть яблони'],
-      ['2026-05-10', 'Проверить опоры'],
+      ['2026-05-10', 'Подготовить садовый инструмент'],
       ['2026-05-12', 'Проверить состояние роз'],
       ['2026-05-19', 'Санитарная обрезка смородины'],
     ]);
     await wrapper.setProps({ requestedPlotId: 'home' });
     await flushPromises();
-    expect(wrapper.text()).not.toContain('Проверить опоры');
+    expect(wrapper.text()).not.toContain('Подготовить садовый инструмент');
     await wrapper.setProps({ requestedPlotId: 'dacha' });
     await flushPromises();
-    expect(wrapper.text()).toContain('Проверить опоры');
+    expect(wrapper.text()).toContain('Подготовить садовый инструмент');
+  });
+
+  it('shows a newly added task beyond the first page once even after loading its page', async () => {
+    const repository = new MockGardenRepository(now);
+    const wrapper = await mountTasks(repository, 'dacha');
+    const dialog = await openTaskForm(wrapper);
+    const title = 'Собрать опавшие листья';
+    await dialog.get('input[type="text"]').setValue(title);
+    await dialog.get('input[type="date"]').setValue('2026-05-29');
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.findAll('section li')).toHaveLength(101);
+    expect(wrapper.text()).toContain(title);
+    const done = vi.fn();
+    wrapper
+      .getComponent(VInfiniteScroll)
+      .vm.$emit('load', { side: 'end', done });
+    await flushPromises();
+
+    const rows = wrapper.findAll('section li');
+    expect(done).toHaveBeenCalledWith('empty');
+    expect(rows).toHaveLength(111);
+    expect(rows.filter((row) => row.get('span').text() === title)).toHaveLength(
+      1,
+    );
+    expect(rows.at(-1)?.get('time').attributes('datetime')).toBe('2026-05-29');
   });
 });
