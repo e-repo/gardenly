@@ -10,11 +10,22 @@ type DetailsState =
 const props = defineProps<{ taskId: string }>();
 const repository = useGardenRepository();
 const completion = useTaskCompletionStore();
-const { locale } = useI18n();
+const { locale, t } = useI18n();
 const state = shallowRef<DetailsState>({ status: 'loading' });
 const reload = shallowRef(0);
 const treatmentOpen = shallowRef(false);
 const titleId = useId();
+
+const taskContext = computed(() => {
+  if (state.value.status !== 'ready') return '';
+  const { details, plot } = state.value;
+  return details.target
+    ? t('pages.tasks.details.plotAndPlant', {
+        plot: plot.name,
+        plant: details.target,
+      })
+    : plot.name;
+});
 
 const backLink = computed(() => ({
   path: '/tasks',
@@ -73,7 +84,7 @@ function markTask(): void {
 
 <template>
   <div>
-    <div class="d-flex align-start ga-2">
+    <header class="d-flex align-start ga-2">
       <v-btn
         icon="mdi-arrow-left"
         :to="backLink"
@@ -82,17 +93,19 @@ function markTask(): void {
         color="blue-grey-darken-2"
         :aria-label="$t('pages.tasks.details.back')"
       />
-      <h1
-        :id="titleId"
-        class="text-h5 pb-5 pt-2 flex-grow-1 task-details__title"
-      >
-        {{
-          state.status === 'ready'
-            ? state.details.task.title
-            : $t('pages.tasks.details.title')
-        }}
+      <h1 class="text-h5 pb-5 pt-2 flex-grow-1 task-details__title">
+        <span :id="titleId">
+          {{
+            state.status === 'ready'
+              ? state.details.task.title
+              : $t('pages.tasks.details.title')
+          }}
+        </span>
+        <span v-if="taskContext" class="d-block text-body-2 mt-1">{{
+          taskContext
+        }}</span>
       </h1>
-    </div>
+    </header>
     <div
       v-if="state.status === 'loading'"
       class="d-flex align-center ga-3"
@@ -124,12 +137,6 @@ function markTask(): void {
       >
         <v-card-text>
           <dl class="task-details__summary">
-            <dt>{{ $t('pages.tasks.plotLabel') }}</dt>
-            <dd>{{ state.plot.name }}</dd>
-            <template v-if="state.details.target">
-              <dt>{{ $t('pages.tasks.details.target') }}</dt>
-              <dd>{{ state.details.target }}</dd>
-            </template>
             <dt>{{ $t('pages.tasks.details.plannedDate') }}</dt>
             <dd>
               <time :datetime="state.details.task.date">{{ plannedDate }}</time>

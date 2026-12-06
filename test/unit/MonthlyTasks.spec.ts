@@ -280,21 +280,25 @@ describe('Monthly tasks', () => {
     expect(row.text()).not.toContain('Выполнена');
   });
 
-  it('opens task instructions and links back to the task plot', async () => {
-    const wrapper = await mountTasks(new MockGardenRepository(now), 'home');
+  it('shows a linked plant below the task title in the plan and in the details header', async () => {
+    const wrapper = await mountTasks(new MockGardenRepository(now), 'dacha');
     const link = wrapper.get<HTMLAnchorElement>(
-      'a[href="/tasks/system-inspect-beds"]',
+      'a[href="/tasks/system-inspect-apples"]',
     );
+    expect(link.findAll('span.d-block').map((part) => part.text())).toEqual([
+      'Осмотреть яблони',
+      'Яблоня Антоновка',
+    ]);
     await wrapper.vm.$router.push(link.element.pathname);
     await flushPromises();
 
     const details = wrapper.getComponent(TaskDetails);
-    expect(details.get('h1').text()).toBe(
-      'Осмотреть места для будущих посадок',
-    );
-    expect(details.text()).toContain('Проверьте освещённость');
+    expect(details.get('header').text()).toContain('Дача · Яблоня Антоновка');
+    expect(details.get('h1').text()).toContain('Осмотреть яблони');
+    expect(details.get('section').text()).toContain('Осмотрите ствол');
+    expect(details.get('section').text()).not.toContain('Яблоня Антоновка');
     expect(
-      details.get('a[href="/tasks?plotId=home"]').attributes('aria-label'),
+      details.get('a[href="/tasks?plotId=dacha"]').attributes('aria-label'),
     ).toBe('К списку задач');
   });
 
@@ -307,10 +311,14 @@ describe('Monthly tasks', () => {
     });
     const wrapper = await mountTasks(repository, 'home');
     const link = wrapper.get<HTMLAnchorElement>(`a[href="/tasks/${task.id}"]`);
+    expect(link.findAll('span.d-block').map((part) => part.text())).toEqual([
+      task.title,
+    ]);
     await wrapper.vm.$router.push(link.element.pathname);
     await flushPromises();
     const details = wrapper.getComponent(TaskDetails);
-    expect(details.get('h1').text()).toBe(task.title);
+    expect(details.get('h1').text()).toContain(task.title);
+    expect(details.get('header .text-body-2').text()).toBe('Дом');
     expect(details.text()).not.toContain('Инструкция');
 
     await wrapper.vm.$router.push('/tasks/missing');
@@ -521,7 +529,7 @@ describe('Monthly tasks', () => {
         .slice(0, 4)
         .map((row) => [
           row.get('time').attributes('datetime'),
-          row.get('a').text().replace(row.get('time').text(), '').trim(),
+          row.get('a .text-body-1').text(),
         ]),
     ).toEqual([
       ['2026-05-05', 'Осмотреть яблони'],

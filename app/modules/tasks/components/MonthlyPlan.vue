@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router';
 import { localCalendarDate } from '~/domain/calendar';
-import type { MonthlyTasksPage, Plot, Task } from '~/domain/garden';
+import type {
+  MonthlyTask,
+  MonthlyTasksPage,
+  Plot,
+  Task,
+} from '~/domain/garden';
 import { compareTaskOrder } from '~/domain/task-order';
 import { useTaskCompletionStore } from '../task-completion-store';
 import TaskCreateDialog from './TaskCreateDialog.vue';
@@ -69,7 +74,10 @@ watch(
   { immediate: true },
 );
 
-function mergeTasks(current: Task[], incoming: Task[]): Task[] {
+function mergeTasks(
+  current: MonthlyTask[],
+  incoming: MonthlyTask[],
+): MonthlyTask[] {
   const tasksById = new Map(current.map((task) => [task.id, task]));
   for (const task of incoming) {
     tasksById.set(task.id, task);
@@ -208,7 +216,14 @@ function showCreatedTask(task: Task): void {
                 })
               }}
             </time>
-            <span class="monthly-plan__task-title">{{ task.title }}</span>
+            <span class="monthly-plan__task-title">
+              <span class="d-block text-body-1 font-weight-medium">{{
+                task.title
+              }}</span>
+              <span v-if="task.target" class="d-block text-body-2">{{
+                task.target
+              }}</span>
+            </span>
             <template v-if="completion.status(task) === 'completed'">
               <v-icon icon="mdi-check" size="small" color="primary" />
               <span class="d-sr-only">{{

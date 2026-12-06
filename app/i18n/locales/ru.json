@@ -149,7 +149,7 @@
         "loading": "Загружаем задачу…",
         "notFound": "Задача не найдена",
         "loadError": "Не удалось загрузить задачу.",
-        "target": "Посадка",
+        "plotAndPlant": "{plot} · {plant}",
         "plannedDate": "Плановая дата",
         "status": "Статус",
         "statuses": {

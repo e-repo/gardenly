@@ -461,7 +461,10 @@ export class MockGardenRepository implements GardenRepository {
       .sort(compareTaskOrder);
 
     const result: MonthlyTasksPage = {
-      tasks: structuredClone(tasks.slice(0, pageSize)),
+      tasks: structuredClone(tasks.slice(0, pageSize)).map((task) => {
+        const target = this.taskTarget(task.plantId);
+        return target ? { ...task, target } : task;
+      }),
     };
     const last = tasks[pageSize - 1];
     if (tasks.length > pageSize && last) {
@@ -512,20 +515,25 @@ export class MockGardenRepository implements GardenRepository {
       return Promise.resolve(null);
     }
 
-    const plant = this.plants.find(
-      (candidate) => candidate.id === task.plantId,
-    );
-    const target = plant
-      ? (plant.customName ??
-        [cultureNameById.get(plant.cultureId), plant.variety]
-          .filter(Boolean)
-          .join(' '))
-      : undefined;
     return Promise.resolve({
       task: structuredClone(task),
       instruction: taskInstructions.get(id),
-      target,
+      target: this.taskTarget(task.plantId),
     });
+  }
+
+  private taskTarget(plantId?: string): string | undefined {
+    if (!plantId) return undefined;
+
+    const plant = this.plants.find((candidate) => candidate.id === plantId);
+    if (!plant) return undefined;
+
+    return (
+      plant.customName ??
+      [cultureNameById.get(plant.cultureId), plant.variety]
+        .filter(Boolean)
+        .join(' ')
+    );
   }
 
   completeTask(id: string, input: CompleteTaskInput): Promise<TaskCompletion> {

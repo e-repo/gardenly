@@ -16,7 +16,7 @@ describe('Task details and completion repository', () => {
 
     const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05');
     const details = await repository.getTask(normalTaskId);
-    expect(details?.task).toEqual(tasks[0]);
+    expect(tasks[0]).toEqual({ ...details?.task, target: details?.target });
     expect(details?.instruction).toContain('Осмотрите ствол');
     expect(details?.target).toContain('Антоновка');
     expect(details?.task.status).toBe('open');
@@ -31,6 +31,44 @@ describe('Task details and completion repository', () => {
     await expect(repository.getTask(userTask.id)).resolves.toEqual({
       task: userTask,
     });
+  });
+
+  it('includes the current plant name on a later page and keeps the task after plant deletion', async () => {
+    const repository = createRepository();
+    const plantId = 'apple-antonovka';
+    const { nextPageToken: pageToken } = await repository.getMonthlyTasks(
+      'dacha',
+      '2026-05',
+      { pageSize: 3 },
+    );
+    if (!pageToken) throw new Error('Expected a continuation');
+
+    const getPage = () =>
+      repository.getMonthlyTasks('dacha', '2026-05', {
+        pageSize: 1,
+        pageToken,
+      });
+    const { tasks } = await getPage();
+    expect(tasks[0]).toMatchObject({
+      id: treatmentId,
+      target: 'Яблоня Антоновка',
+    });
+
+    await repository.updatePlant(plantId, {
+      variety: 'Антоновка',
+      quantity: 1,
+      customName: 'Яблоня у дома',
+    });
+    expect((await getPage()).tasks[0]?.target).toBe('Яблоня у дома');
+    expect((await repository.getTask(treatmentId))?.target).toBe(
+      'Яблоня у дома',
+    );
+
+    await repository.deletePlant(plantId);
+    const taskWithoutTarget = (await getPage()).tasks[0];
+    expect(taskWithoutTarget?.id).toBe(treatmentId);
+    expect(taskWithoutTarget).not.toHaveProperty('target');
+    expect((await repository.getTask(treatmentId))?.target).toBeUndefined();
   });
 
   it('records one event and returns the same completed status from both reads', async () => {
@@ -48,7 +86,10 @@ describe('Task details and completion repository', () => {
     expect(first).toEqual(retry);
     expect(first.task.status).toBe('completed');
     const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05');
-    expect(tasks.find(({ id }) => id === normalTaskId)).toEqual(first.task);
+    expect(tasks.find(({ id }) => id === normalTaskId)).toEqual({
+      ...first.task,
+      target: 'Яблоня Антоновка',
+    });
     expect((await repository.getTask(normalTaskId))?.task).toEqual(first.task);
     expect(await repository.getCareEvents('dacha')).toEqual(
       expect.arrayContaining([

@@ -120,8 +120,12 @@ export interface NewTaskInput {
   date: string;
 }
 
+export interface MonthlyTask extends Task {
+  target?: string;
+}
+
 export interface MonthlyTasksPage {
-  tasks: Task[];
+  tasks: MonthlyTask[];
   nextPageToken?: string;
 }
 

@@ -70,9 +70,34 @@ test('cancels and records a treatment from the task details at 390 px', async ({
   await page.goto('/tasks?plotId=dacha');
   const title = 'Обработка яблони';
   const row = page.getByRole('listitem').filter({ hasText: title });
+  const work = row.getByText(title, { exact: true });
+  const plant = row.getByText('Яблоня Антоновка', { exact: true });
+  await expect(plant).toBeVisible();
+  const workBounds = await work.boundingBox();
+  const plantBounds = await plant.boundingBox();
+  if (!workBounds || !plantBounds)
+    throw new Error('Missing work or plant bounds');
+  expect(plantBounds.y).toBeGreaterThanOrEqual(
+    workBounds.y + workBounds.height,
+  );
+  const fontSize = (element: Element) =>
+    Number.parseFloat(getComputedStyle(element).fontSize);
+  const [workSize, plantSize] = await Promise.all([
+    work.evaluate(fontSize),
+    plant.evaluate(fontSize),
+  ]);
+  expect(plantSize).toBeLessThan(workSize);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
   const dialog = page.getByRole('dialog', { name: 'Записать обработку' });
-  await row.getByRole('link').click();
-  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  await plant.click();
+  await expect(page.getByRole('heading', { name: title })).toContainText(
+    'Дача · Яблоня Антоновка',
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
   const completion = page.getByRole('button', { name: 'Отметить выполненной' });
   await completion.click();
   await expect(dialog).toBeVisible();
@@ -97,5 +122,6 @@ test('cancels and records a treatment from the task details at 390 px', async ({
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'К списку задач' }).click();
+  await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
   await expect(row.getByRole('link', { name: /Выполнена/ })).toBeVisible();
 });
