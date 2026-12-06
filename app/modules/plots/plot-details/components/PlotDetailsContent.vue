@@ -95,6 +95,7 @@ async function onLoadMore(
     <DetailHeader
       :title="store.plot.name"
       :subtitle="formatPlotLocation(store.plot.location)"
+      subtitle-icon="mdi-map-marker-outline"
     >
       <template #leading>
         <v-btn

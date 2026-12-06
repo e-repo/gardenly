@@ -2,6 +2,7 @@
 defineProps<{
   title: string;
   subtitle?: string;
+  subtitleIcon?: string;
   titleId?: string;
 }>();
 
@@ -12,21 +13,38 @@ defineSlots<{
 </script>
 
 <template>
-  <header class="d-flex align-start ga-2 pb-5">
-    <slot name="leading" />
-    <div class="detail-header__text flex-grow-1 text-left pt-2">
+  <header class="pb-5">
+    <div
+      v-if="$slots.leading || $slots.trailing"
+      class="d-flex align-start justify-space-between ga-2 mb-2"
+    >
+      <slot name="leading" />
+      <div v-if="$slots.trailing" class="ms-auto">
+        <slot name="trailing" />
+      </div>
+    </div>
+    <div class="detail-header__text text-left">
       <h1 :id="titleId" class="text-h6">{{ title }}</h1>
-      <p v-if="subtitle" class="text-body-2 text-blue-grey-darken-2 mt-1">
-        {{ subtitle }}
+      <p
+        v-if="subtitle"
+        class="d-flex align-start ga-2 text-body-2 text-blue-grey-darken-2 mt-1"
+      >
+        <v-icon
+          v-if="subtitleIcon"
+          :icon="subtitleIcon"
+          :size="20"
+          color="primary"
+          class="flex-shrink-0"
+          aria-hidden="true"
+        />
+        <span>{{ subtitle }}</span>
       </p>
     </div>
-    <slot name="trailing" />
   </header>
 </template>
 
 <style scoped>
 .detail-header__text {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 </style>
