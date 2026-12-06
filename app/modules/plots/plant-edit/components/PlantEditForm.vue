@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router';
 import type { Culture, Plant, UpdatePlantInput } from '~/domain/garden';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
+import DetailHeader from '~/shared/components/DetailHeader.vue';
 
 const { plotId, plantId } = defineProps<{ plotId: string; plantId: string }>();
 const { t } = useI18n();
@@ -35,6 +36,14 @@ const detailsRoute = computed(() => `/plots/${encodeURIComponent(plotId)}`);
 const isMutating = computed(() => store.isUpdating || store.isDeleting);
 const isSaveBlocked = computed(
   () => isMutating.value || showDeleteDialog.value,
+);
+const plantContext = computed(() =>
+  state.value.status === 'ready'
+    ? t('pages.editPlant.plotAndCulture', {
+        plot: state.value.plotName,
+        culture: state.value.culture.name,
+      })
+    : '',
 );
 const plantName = computed(() => {
   if (state.value.status !== 'ready') {
@@ -164,6 +173,22 @@ async function cancel(): Promise<void> {
 
 <template>
   <div>
+    <DetailHeader :title="$t('pages.editPlant.title')" :subtitle="plantContext">
+      <template #leading>
+        <v-btn
+          icon="mdi-arrow-left"
+          type="button"
+          variant="text"
+          color="blue-grey-darken-2"
+          :min-width="44"
+          :min-height="44"
+          :disabled="isMutating"
+          :aria-label="$t('pages.editPlant.backToPlot')"
+          @click="cancel"
+        />
+      </template>
+    </DetailHeader>
+
     <div
       v-if="state.status === 'loading'"
       class="d-flex align-center ga-3 py-4"
@@ -190,15 +215,6 @@ async function cancel(): Promise<void> {
       novalidate
       @submit.prevent="submit"
     >
-      <div class="plant-context text-blue-grey-darken-4 mb-4">
-        <p>{{ $t('pages.editPlant.plotContext', { name: state.plotName }) }}</p>
-        <p>
-          {{
-            $t('pages.editPlant.cultureContext', { name: state.culture.name })
-          }}
-        </p>
-      </div>
-
       <v-select
         v-model="draft.variety"
         :items="varietyOptions"

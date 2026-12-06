@@ -92,9 +92,16 @@ test('cancels and records a treatment from the task details at 390 px', async ({
   ).toBeLessThanOrEqual(390);
   const dialog = page.getByRole('dialog', { name: 'Записать обработку' });
   await plant.click();
-  await expect(page.getByRole('heading', { name: title })).toContainText(
-    'Дача · Яблоня Антоновка',
-  );
+  await expect(
+    page.getByRole('heading', { name: title, exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Дача · Яблоня Антоновка', { exact: true }),
+  ).toBeVisible();
+  const back = page.getByRole('link', { name: 'К списку задач' });
+  const backBounds = await back.boundingBox();
+  expect(backBounds?.width).toBeGreaterThanOrEqual(44);
+  expect(backBounds?.height).toBeGreaterThanOrEqual(44);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -121,7 +128,7 @@ test('cancels and records a treatment from the task details at 390 px', async ({
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'К списку задач' }).click();
+  await back.click();
   await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
   await expect(row.getByRole('link', { name: /Выполнена/ })).toBeVisible();
 });

@@ -93,12 +93,20 @@ describe('PlotDetails', () => {
     await flushPromises();
 
     const text = wrapper.text();
-    expect(text).toContain('Дача');
-    expect(text).toContain(
-      'Новая Усмань, Новоусманский район, Воронежская область, Россия',
+    const header = wrapper.get('header');
+    const location =
+      'Новая Усмань, Новоусманский район, Воронежская область, Россия';
+    expect(wrapper.findAll('h1')).toHaveLength(1);
+    expect(header.get('h1').text()).toBe('Дача');
+    expect(header.get('p').text()).toBe(location);
+    expect(text.split(location)).toHaveLength(2);
+    expect(header.element.nextElementSibling?.textContent).toContain('+18 °C');
+    expect(header.get('a[href="/garden"]').attributes('aria-label')).toBe(
+      'К списку участков',
     );
-    expect(text).toContain('+18 °C');
-    expect(wrapper.find('a[href="/garden"]').exists()).toBe(true);
+    expect(
+      header.get('a[href="/plots/dacha/edit"]').attributes('aria-label'),
+    ).toBe('Редактирование участка');
 
     const sections = [
       'Плодовые и ягодные культуры',

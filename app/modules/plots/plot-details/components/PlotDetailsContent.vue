@@ -3,6 +3,7 @@ import type { CultureCategory, Culture, Plant } from '~/domain/garden';
 import PlantListItem from '~/modules/plots/plot-details/components/PlantListItem.vue';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
 import { categoryIcon, cultureCategoryOrder } from '~/modules/plots/plants';
+import DetailHeader from '~/shared/components/DetailHeader.vue';
 import { formatTemperature, weatherIcon } from '~/shared/weather';
 import { formatPlotLocation } from '~/shared/plot-location';
 
@@ -91,33 +92,33 @@ async function onLoadMore(
 
 <template>
   <div v-if="store.plot">
-    <div class="d-flex align-start ga-2">
-      <v-btn
-        icon="mdi-arrow-left"
-        to="/garden"
-        variant="text"
-        color="blue-grey-darken-2"
-        :aria-label="$t('pages.plotDetails.back')"
-      />
-      <div class="plot-details-title flex-grow-1">
-        <h1 class="text-h5 pb-5">
-          {{ store.plot.name }}
-        </h1>
-      </div>
-      <v-btn
-        icon="mdi-pencil-outline"
-        :to="`/plots/${store.plot.id}/edit`"
-        variant="text"
-        color="blue-grey-darken-2"
-        :aria-label="$t('pages.editPlot.title')"
-        :min-width="44"
-        :min-height="44"
-      />
-    </div>
-
-    <p class="plot-details-location text-body-2 text-blue-grey-darken-2 mb-2">
-      {{ formatPlotLocation(store.plot.location) }}
-    </p>
+    <DetailHeader
+      :title="store.plot.name"
+      :subtitle="formatPlotLocation(store.plot.location)"
+    >
+      <template #leading>
+        <v-btn
+          icon="mdi-arrow-left"
+          to="/garden"
+          variant="text"
+          color="blue-grey-darken-2"
+          :min-width="44"
+          :min-height="44"
+          :aria-label="$t('pages.plotDetails.back')"
+        />
+      </template>
+      <template #trailing>
+        <v-btn
+          icon="mdi-pencil-outline"
+          :to="`/plots/${store.plot.id}/edit`"
+          variant="text"
+          color="blue-grey-darken-2"
+          :min-width="44"
+          :min-height="44"
+          :aria-label="$t('pages.editPlot.title')"
+        />
+      </template>
+    </DetailHeader>
 
     <div class="d-flex align-center ga-2 mb-4 text-blue-grey-darken-4">
       <template v-if="store.weather">
@@ -216,11 +217,5 @@ async function onLoadMore(
 <style scoped>
 .plot-categories :deep(.v-expansion-panel) {
   border-color: rgb(var(--v-theme-teal-lighten-3));
-}
-
-.plot-details-title,
-.plot-details-location {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 </style>

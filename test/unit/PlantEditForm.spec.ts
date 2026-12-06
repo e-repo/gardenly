@@ -124,8 +124,11 @@ describe('PlantEditForm', () => {
     });
     const { wrapper } = await mountForm(repository);
 
-    expect(wrapper.text()).toContain('Участок: Дача');
-    expect(wrapper.text()).toContain('Культура: Вишня');
+    const header = wrapper.get('header');
+    expect(wrapper.findAll('h1')).toHaveLength(1);
+    expect(header.get('h1').text()).toBe('Редактирование посадки');
+    expect(header.get('p').text()).toBe('Дача · Вишня');
+    expect(wrapper.get('form').text()).not.toContain('Дача · Вишня');
     const selects = wrapper.findAllComponents(VSelect);
     expect(selects.map((select) => select.props('label'))).toEqual(['Сорт']);
     expect(selects[0]?.props('modelValue')).toBe('Молодёжная');
@@ -147,7 +150,7 @@ describe('PlantEditForm', () => {
 
       expect(wrapper.text()).toContain('Посадка не найдена');
       expect(wrapper.text()).not.toContain('Молодёжная');
-      expect(wrapper.text()).not.toContain('Культура: Вишня');
+      expect(wrapper.find('header p').exists()).toBe(false);
       expect(wrapper.find('form').exists()).toBe(false);
     },
   );
@@ -164,6 +167,8 @@ describe('PlantEditForm', () => {
     expect(wrapper.get('[role="status"]').text()).toContain(
       'Загружаем посадку',
     );
+    expect(wrapper.get('header h1').text()).toBe('Редактирование посадки');
+    expect(wrapper.find('header p').exists()).toBe(false);
     expect(wrapper.find('form').exists()).toBe(false);
     request.reject(new Error('load failed'));
     await flushPromises();
@@ -271,20 +276,26 @@ describe('PlantEditForm', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('cancels without saving the draft', async () => {
-    const repository = new MockGardenRepository();
-    const update = vi.spyOn(repository, 'updatePlant');
-    const { wrapper, router } = await mountForm(repository);
-    await field(wrapper, 'Количество').setValue('4');
+  it.each([
+    'form button[type="button"]',
+    'header button[aria-label="К участку"]',
+  ])(
+    'returns to the plot without saving the draft using %s',
+    async (action) => {
+      const repository = new MockGardenRepository();
+      const update = vi.spyOn(repository, 'updatePlant');
+      const { wrapper, router } = await mountForm(repository);
+      await field(wrapper, 'Количество').setValue('4');
 
-    await wrapper.get('form button[type="button"]').trigger('click');
-    await flushPromises();
+      await wrapper.get(action).trigger('click');
+      await flushPromises();
 
-    await vi.waitFor(() => {
-      expect(router.currentRoute.value.path).toBe('/plots/dacha');
-    });
-    expect(update).not.toHaveBeenCalled();
-  });
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.path).toBe('/plots/dacha');
+      });
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
 
   it('blocks a repeat submit and preserves the draft on save failure', async () => {
     const repository = new MockGardenRepository();
@@ -303,6 +314,11 @@ describe('PlantEditForm', () => {
       wrapper.get('button[type="submit"]').attributes('disabled'),
     ).toBeDefined();
     expect(deleteAction(wrapper).attributes('disabled')).toBeDefined();
+    expect(
+      wrapper
+        .get('header button[aria-label="К участку"]')
+        .attributes('disabled'),
+    ).toBeDefined();
     await wrapper.get('form').trigger('submit');
     expect(update).toHaveBeenCalledTimes(1);
 
@@ -386,6 +402,11 @@ describe('PlantEditForm', () => {
     await flushPromises();
     expect(dialogButton('Удалить').disabled).toBe(true);
     expect(dialogButton('Отмена').disabled).toBe(true);
+    expect(
+      wrapper
+        .get('header button[aria-label="К участку"]')
+        .attributes('disabled'),
+    ).toBeDefined();
     expect(
       wrapper.get('button[type="submit"]').attributes('disabled'),
     ).toBeDefined();

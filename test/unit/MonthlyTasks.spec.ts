@@ -293,13 +293,18 @@ describe('Monthly tasks', () => {
     await flushPromises();
 
     const details = wrapper.getComponent(TaskDetails);
-    expect(details.get('header').text()).toContain('Дача · Яблоня Антоновка');
-    expect(details.get('h1').text()).toContain('Осмотреть яблони');
+    const header = details.get('header');
+    expect(details.findAll('h1')).toHaveLength(1);
+    expect(header.get('h1').text()).toBe('Осмотреть яблони');
+    expect(header.get('p').text()).toBe('Дача · Яблоня Антоновка');
+    expect(header.findAll('a, button')).toHaveLength(1);
+    expect(details.get('section').attributes('aria-labelledby')).toBe(
+      header.get('h1').attributes('id'),
+    );
     expect(details.get('section').text()).toContain('Осмотрите ствол');
     expect(details.get('section').text()).not.toContain('Яблоня Антоновка');
-    expect(
-      details.get('a[href="/tasks?plotId=dacha"]').attributes('aria-label'),
-    ).toBe('К списку задач');
+    const back = header.get('a[href="/tasks?plotId=dacha"]');
+    expect(back.attributes('aria-label')).toBe('К списку задач');
   });
 
   it('shows a user task without an instruction and handles an unknown task', async () => {
@@ -324,6 +329,7 @@ describe('Monthly tasks', () => {
     await wrapper.vm.$router.push('/tasks/missing');
     await flushPromises();
     expect(details.get('[role="status"]').text()).toBe('Задача не найдена');
+    expect(details.find('header p').exists()).toBe(false);
     expect(details.get('a[href="/tasks"]').attributes('aria-label')).toBe(
       'К списку задач',
     );

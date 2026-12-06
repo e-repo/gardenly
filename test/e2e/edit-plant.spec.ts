@@ -23,6 +23,40 @@ async function openTomatoFromGarden(page: Page) {
   await expect(page.getByLabel('Количество')).toHaveValue('5');
 }
 
+test('wraps the plot location and keeps the detail actions usable at 390 px', async ({
+  page,
+}) => {
+  await page.goto('/plots/dacha');
+  const title = page.getByRole('heading', { level: 1, name: 'Дача' });
+  const location = page.getByText(
+    'Новая Усмань, Новоусманский район, Воронежская область, Россия',
+    { exact: true },
+  );
+  await expect(title).toBeVisible();
+  await expect(location).toHaveCount(1);
+  await expect(location).toBeVisible();
+  expect(
+    await location.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getClientRects().length;
+    }),
+  ).toBeGreaterThan(1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+
+  const back = page.getByRole('link', { name: 'К списку участков' });
+  const edit = page.getByRole('link', { name: 'Редактирование участка' });
+  await expectTouchTarget(back);
+  await expectTouchTarget(edit);
+  await edit.click();
+  await expect(page).toHaveURL('/plots/dacha/edit');
+  await page.goBack();
+  await back.click();
+  await expect(page).toHaveURL('/garden');
+});
+
 test('edits a planting at 390 px and returns to the updated row', async ({
   page,
 }) => {
@@ -30,11 +64,17 @@ test('edits a planting at 390 px and returns to the updated row', async ({
   const timeOrigin = await page.evaluate(() => performance.timeOrigin);
   const saveButton = page.getByRole('button', { name: save });
   const cancel = page.getByRole('button', { name: 'Отмена' });
+  const back = page.getByRole('button', { name: 'К участку' });
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Редактирование посадки' }),
+  ).toBeVisible();
+  await expect(page.getByText('Дача · Томат', { exact: true })).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
   await expectTouchTarget(saveButton);
   await expectTouchTarget(cancel);
+  await expectTouchTarget(back);
   await expect(page.getByRole('link', { name: /Удалить/ })).toHaveCount(0);
 
   await page.getByLabel('Количество').fill('0');
@@ -72,6 +112,8 @@ test('edits a planting at 390 px and returns to the updated row', async ({
   await expect(page.getByLabel('Место внутри участка')).toHaveValue('');
   await expect(page.getByText('Без сорта', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+  await back.click();
+  await expect(page).toHaveURL('/plots/dacha');
 });
 
 test('keeps the planting on cancel and hides the form for an unknown or mismatched route', async ({

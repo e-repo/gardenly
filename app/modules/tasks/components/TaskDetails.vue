@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Plot, TaskDetails } from '~/domain/garden';
+import DetailHeader from '~/shared/components/DetailHeader.vue';
 import { useTaskCompletionStore } from '../task-completion-store';
 import TaskTreatmentDialog from './TaskTreatmentDialog.vue';
 
@@ -84,28 +85,28 @@ function markTask(): void {
 
 <template>
   <div>
-    <header class="d-flex align-start ga-2">
-      <v-btn
-        icon="mdi-arrow-left"
-        :to="backLink"
-        :active="false"
-        variant="text"
-        color="blue-grey-darken-2"
-        :aria-label="$t('pages.tasks.details.back')"
-      />
-      <h1 class="text-h5 pb-5 pt-2 flex-grow-1 task-details__title">
-        <span :id="titleId">
-          {{
-            state.status === 'ready'
-              ? state.details.task.title
-              : $t('pages.tasks.details.title')
-          }}
-        </span>
-        <span v-if="taskContext" class="d-block text-body-2 mt-1">{{
-          taskContext
-        }}</span>
-      </h1>
-    </header>
+    <DetailHeader
+      :title="
+        state.status === 'ready'
+          ? state.details.task.title
+          : $t('pages.tasks.details.title')
+      "
+      :subtitle="taskContext"
+      :title-id="titleId"
+    >
+      <template #leading>
+        <v-btn
+          icon="mdi-arrow-left"
+          :to="backLink"
+          :active="false"
+          variant="text"
+          color="blue-grey-darken-2"
+          :min-width="44"
+          :min-height="44"
+          :aria-label="$t('pages.tasks.details.back')"
+        />
+      </template>
+    </DetailHeader>
     <div
       v-if="state.status === 'loading'"
       class="d-flex align-center ga-3"
@@ -184,10 +185,6 @@ function markTask(): void {
 <style scoped>
 .task-details {
   border-color: rgb(var(--v-theme-teal-lighten-3));
-}
-
-.task-details,
-.task-details__title {
   overflow-wrap: anywhere;
 }
 
