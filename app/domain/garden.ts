@@ -86,6 +86,21 @@ export type CareWorkType =
   | 'transplanting'
   | 'other';
 
+export interface Task {
+  id: string;
+  plotId: string;
+  title: string;
+  date: string;
+  source: 'system' | 'user';
+  type: CareWorkType;
+}
+
+export interface NewTaskInput {
+  plotId: string;
+  title: string;
+  date: string;
+}
+
 export interface CareEvent {
   id: string;
   plotId: string;
@@ -139,5 +154,7 @@ export interface GardenRepository {
   ): Promise<PlantsPage>;
   getCultures(): Promise<Culture[]>;
   getCurrentWeather(plotId: string): Promise<WeatherForecast | null>;
+  getMonthlyTasks(plotId: string, month: string): Promise<Task[]>;
+  createTask(input: NewTaskInput): Promise<Task>;
   getCareEvents(plotId: string): Promise<CareEvent[]>;
 }

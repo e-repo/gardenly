@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Plot, WeatherForecast } from '~/domain/garden';
-import { formatTemperature, weatherIcon } from '~/modules/plots/weather';
 import { formatPlotLocation } from '~/shared/plot-location';
+import { formatTemperature, weatherIcon } from '~/shared/weather';
 
 defineProps<{
   plot: Plot;

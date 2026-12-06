@@ -1,0 +1,279 @@
+import { mockNuxtImport } from '@nuxt/test-utils/runtime';
+import {
+  DOMWrapper,
+  enableAutoUnmount,
+  flushPromises,
+  mount,
+} from '@vue/test-utils';
+import { createPinia } from 'pinia';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent } from 'vue';
+import { createI18n } from 'vue-i18n';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { createVuetify } from 'vuetify';
+import { VApp } from 'vuetify/components';
+import { MockGardenRepository } from '~/data/mock-garden-repository';
+import type { GardenRepository, Task, WeatherForecast } from '~/domain/garden';
+import ru from '~/i18n/locales/ru.json';
+import MonthlyTasks from '~/modules/tasks/components/MonthlyTasks.vue';
+import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
+
+const { repositoryRef } = vi.hoisted(() => ({
+  repositoryRef: { current: null as GardenRepository | null },
+}));
+
+mockNuxtImport('useGardenRepository', () => () => repositoryRef.current);
+
+const TestHost = defineComponent({
+  components: { AppErrorNotification, MonthlyTasks, VApp },
+  props: { requestedPlotId: String },
+  template:
+    '<v-app><MonthlyTasks :requested-plot-id="requestedPlotId" /><AppErrorNotification /></v-app>',
+});
+
+const now = new Date('2026-04-30T21:00:00Z');
+
+vi.stubGlobal('visualViewport', {
+  scale: 1,
+  offsetLeft: 0,
+  offsetTop: 0,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+});
+
+async function mountTasks(
+  repository: GardenRepository,
+  requestedPlotId?: string,
+) {
+  repositoryRef.current = repository;
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/tasks', component: { template: '<div />' } },
+      { path: '/garden', component: { template: '<div />' } },
+    ],
+  });
+  await router.push('/tasks');
+
+  const wrapper = mount(TestHost, {
+    attachTo: document.body,
+    props: { requestedPlotId },
+    global: {
+      plugins: [
+        router,
+        createPinia(),
+        createVuetify(),
+        createI18n({ legacy: false, locale: 'ru', messages: { ru } }),
+      ],
+    },
+  });
+  await flushPromises();
+
+  return wrapper;
+}
+
+async function openTaskForm(wrapper: Awaited<ReturnType<typeof mountTasks>>) {
+  await wrapper.get('section button').trigger('click');
+  await flushPromises();
+  return new DOMWrapper(document.body).get('[role="dialog"]');
+}
+
+enableAutoUnmount(afterEach);
+
+beforeEach(() => {
+  vi.setSystemTime(now);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('Monthly tasks', () => {
+  it('offers a working garden link when there are no plots', async () => {
+    const repository = new MockGardenRepository(now);
+    vi.spyOn(repository, 'getPlots').mockResolvedValue([]);
+    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const wrapper = await mountTasks(repository);
+
+    expect(wrapper.text()).toContain('У вас пока нет участков');
+    expect(wrapper.get('a[href="/garden"]').text()).toBe('Мой сад');
+    expect(readPlan).not.toHaveBeenCalled();
+  });
+
+  it('shows a single plot by name and falls back from an invalid selection', async () => {
+    const repository = new MockGardenRepository(now);
+    await repository.deletePlot('dacha');
+    const wrapper = await mountTasks(repository, 'deleted');
+
+    expect(wrapper.getComponent(MonthlyTasks).emitted('selectPlot')).toEqual([
+      ['home'],
+    ]);
+    expect(wrapper.get('h2').text()).toBe('Дом');
+    expect(wrapper.find('[role="group"][aria-label="Участок"]').exists()).toBe(
+      false,
+    );
+    expect(wrapper.find('input[role="combobox"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Осмотреть места для будущих посадок');
+  });
+
+  it('opens the requested plot and switches the location, weather and plan', async () => {
+    const repository = new MockGardenRepository(now);
+    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const wrapper = await mountTasks(repository, 'home');
+
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toBe('Дом');
+    expect(wrapper.text()).toContain('Воронеж, Железнодорожный район');
+    expect(wrapper.text()).toContain('+16 °C');
+    expect(wrapper.text()).toContain('Задачи на май');
+    expect(readPlan).toHaveBeenCalledExactlyOnceWith('home', '2026-05');
+    expect(wrapper.text()).not.toContain('Осмотреть яблони');
+
+    await wrapper.get('button[aria-pressed="false"]').trigger('click');
+    expect(wrapper.getComponent(MonthlyTasks).emitted('selectPlot')).toEqual([
+      ['dacha'],
+    ]);
+    await wrapper.setProps({ requestedPlotId: 'dacha' });
+    await flushPromises();
+
+    expect(wrapper.get('button[aria-pressed="true"]').text()).toBe('Дача');
+    expect(wrapper.text()).toContain('Новая Усмань');
+    expect(wrapper.text()).toContain('+18 °C');
+    expect(wrapper.text()).toContain('Осмотреть яблони');
+    expect(wrapper.text()).not.toContain('Осмотреть места для будущих посадок');
+  });
+
+  it('uses the selected plot local month when another plot has crossed midnight', async () => {
+    const repository = new MockGardenRepository(now);
+    const dacha = await repository.getPlot('dacha');
+    if (!dacha) throw new Error('Missing test plot');
+    const localPlot = await repository.createPlot({
+      name: 'West garden',
+      location: { ...dacha.location, timezone: 'America/Los_Angeles' },
+    });
+    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const wrapper = await mountTasks(repository, localPlot.id);
+
+    expect(wrapper.text()).toContain('Задачи на апрель');
+    expect(readPlan).toHaveBeenCalledExactlyOnceWith(localPlot.id, '2026-04');
+  });
+
+  it('ignores late results from the previous plot and keeps the plan when weather fails', async () => {
+    const repository = new MockGardenRepository(now);
+    const seededTasks = await repository.getMonthlyTasks('dacha', '2026-05');
+    const latePlan = Promise.withResolvers<Task[]>();
+    const lateWeather = Promise.withResolvers<WeatherForecast | null>();
+    vi.spyOn(repository, 'getMonthlyTasks').mockImplementationOnce(
+      () => latePlan.promise,
+    );
+    vi.spyOn(repository, 'getCurrentWeather')
+      .mockImplementationOnce(() => lateWeather.promise)
+      .mockRejectedValueOnce(new Error('Weather unavailable'));
+
+    const wrapper = await mountTasks(repository, 'dacha');
+    expect(wrapper.text()).toContain('Загружаем месячный план');
+    expect(wrapper.text()).toContain('Загружаем погоду');
+    await wrapper.setProps({ requestedPlotId: 'home' });
+    await flushPromises();
+    latePlan.resolve(seededTasks);
+    lateWeather.resolve({ condition: 'sunny', temperature: 99 });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Погода пока недоступна');
+    expect(wrapper.text()).toContain('Осмотреть места для будущих посадок');
+    expect(wrapper.text()).not.toContain('Осмотреть яблони');
+    expect(wrapper.text()).not.toContain('99 °C');
+  });
+
+  it('retries a failed plan read while keeping the weather visible', async () => {
+    const repository = new MockGardenRepository(now);
+    vi.spyOn(repository, 'getMonthlyTasks').mockRejectedValueOnce(
+      new Error('Plan unavailable'),
+    );
+    const wrapper = await mountTasks(repository, 'dacha');
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'Не удалось загрузить задачи',
+    );
+    expect(wrapper.text()).toContain('+18 °C');
+    await wrapper.get('section button').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Осмотреть яблони');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it('defaults to the local day and retains invalid fields for correction', async () => {
+    const repository = new MockGardenRepository(now);
+    const createTask = vi.spyOn(repository, 'createTask');
+    const wrapper = await mountTasks(repository, 'dacha');
+    const dialog = await openTaskForm(wrapper);
+    const title = dialog.get<HTMLInputElement>('input[type="text"]');
+    const date = dialog.get<HTMLInputElement>('input[type="date"]');
+
+    expect(dialog.text()).toContain('Участок: Дача');
+    expect(date.element.value).toBe('2026-05-01');
+    await title.setValue('   ');
+    await date.setValue('2026-04-30');
+    await dialog.get('form').trigger('submit');
+
+    expect(dialog.text()).toContain('Введите название задачи.');
+    expect(dialog.text()).toContain('Выберите дату в текущем месячном плане.');
+    expect(title.element.value).toBe('   ');
+    expect(date.element.value).toBe('2026-04-30');
+    expect(createTask).not.toHaveBeenCalled();
+
+    await date.setValue('');
+    await dialog.get('form').trigger('submit');
+    expect(dialog.text()).toContain('Укажите корректную дату.');
+  });
+
+  it('shows a global error, retries the draft and updates the selected plan in date order', async () => {
+    const repository = new MockGardenRepository(now);
+    const createTask = vi
+      .spyOn(repository, 'createTask')
+      .mockRejectedValueOnce(new Error('Save unavailable'));
+    const wrapper = await mountTasks(repository, 'dacha');
+    const dialog = await openTaskForm(wrapper);
+    const title = dialog.get<HTMLInputElement>('input[type="text"]');
+    const date = dialog.get<HTMLInputElement>('input[type="date"]');
+    await title.setValue('  Проверить опоры  ');
+    await date.setValue('2026-05-10');
+
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+    const alerts = new DOMWrapper(document.body).findAll('[role="alert"]');
+    expect(alerts.map((alert) => alert.text())).toContain(
+      'Не удалось сохранить задачу. Попробуйте ещё раз.',
+    );
+    expect(title.element.value).toBe('  Проверить опоры  ');
+    expect(date.element.value).toBe('2026-05-10');
+    expect(wrapper.text()).not.toContain('Проверить опоры');
+
+    await dialog.get('form').trigger('submit');
+    await flushPromises();
+    expect(createTask).toHaveBeenCalledTimes(2);
+    expect(createTask).toHaveBeenLastCalledWith({
+      plotId: 'dacha',
+      title: 'Проверить опоры',
+      date: '2026-05-10',
+    });
+    expect(
+      wrapper
+        .findAll('section li')
+        .map((row) => [
+          row.get('time').attributes('datetime'),
+          row.get('span').text(),
+        ]),
+    ).toEqual([
+      ['2026-05-05', 'Осмотреть яблони'],
+      ['2026-05-10', 'Проверить опоры'],
+      ['2026-05-12', 'Проверить состояние роз'],
+      ['2026-05-19', 'Санитарная обрезка смородины'],
+    ]);
+    await wrapper.setProps({ requestedPlotId: 'home' });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('Проверить опоры');
+    await wrapper.setProps({ requestedPlotId: 'dacha' });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Проверить опоры');
+  });
+});

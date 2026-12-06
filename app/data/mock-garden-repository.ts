@@ -6,19 +6,23 @@ import type {
   GardenRepository,
   NewPlantInput,
   NewPlotInput,
+  NewTaskInput,
   PlotLocation,
   Plant,
   PlantCategorySummary,
   PlantsPage,
   PlantsPageRequest,
   Plot,
+  Task,
   UpdatePlantInput,
   UpdatePlotInput,
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
+import { isCalendarDate } from '~/domain/calendar';
 import careEventsData from './mock/care-events.json';
 import culturesData from './mock/cultures.json';
+import { createSystemTaskExamples } from './mock/monthly-tasks';
 import plantsData from './mock/plants.json';
 import plotsData from './mock/plots.json';
 import profileData from './mock/profile.json';
@@ -169,8 +173,14 @@ function getPlantInputError(
 export class MockGardenRepository implements GardenRepository {
   private readonly plots: Plot[] = structuredClone(plotsData as Plot[]);
   private plants: Plant[] = structuredClone(plantsData);
+  private tasks: Task[];
   private plotCounter = 0;
   private plantCounter = 0;
+  private taskCounter = 0;
+
+  constructor(now = new Date()) {
+    this.tasks = createSystemTaskExamples(this.plots, now);
+  }
 
   getProfile(): Promise<UserProfile> {
     return Promise.resolve(structuredClone(profile));
@@ -230,6 +240,7 @@ export class MockGardenRepository implements GardenRepository {
 
     this.plots.splice(index, 1);
     this.plants = this.plants.filter((plant) => plant.plotId !== id);
+    this.tasks = this.tasks.filter((task) => task.plotId !== id);
     return Promise.resolve();
   }
 
@@ -396,5 +407,39 @@ export class MockGardenRepository implements GardenRepository {
       );
 
     return Promise.resolve(structuredClone(plotCareEvents));
+  }
+
+  getMonthlyTasks(plotId: string, month: string): Promise<Task[]> {
+    const tasks = this.tasks
+      .filter(
+        (task) => task.plotId === plotId && task.date.slice(0, 7) === month,
+      )
+      .sort((first, second) => first.date.localeCompare(second.date));
+
+    return Promise.resolve(structuredClone(tasks));
+  }
+
+  createTask(input: NewTaskInput): Promise<Task> {
+    if (!this.plots.some((plot) => plot.id === input.plotId)) {
+      return Promise.reject(new Error('Участок не найден'));
+    }
+    if (!isNonEmptyString(input.title) || !isCalendarDate(input.date)) {
+      return Promise.reject(
+        new Error('Название и корректная дата задачи обязательны'),
+      );
+    }
+
+    this.taskCounter += 1;
+    const task: Task = {
+      id: `user-task-${String(this.taskCounter)}`,
+      plotId: input.plotId,
+      title: input.title.trim(),
+      date: input.date,
+      source: 'user',
+      type: 'other',
+    };
+    this.tasks.push(task);
+
+    return Promise.resolve(structuredClone(task));
   }
 }
