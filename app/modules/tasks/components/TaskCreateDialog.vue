@@ -79,7 +79,7 @@ async function save(): Promise<void> {
         v-bind="activatorProps"
         :aria-label="$t('pages.tasks.form.add')"
         color="primary"
-        variant="tonal"
+        variant="elevated"
         icon="mdi-plus"
         :width="44"
         :height="44"
@@ -126,7 +126,7 @@ async function save(): Promise<void> {
             :disabled="saving"
             :height="44"
             color="primary"
-            variant="tonal"
+            variant="elevated"
           >
             {{ $t('pages.tasks.form.save') }}
           </v-btn>
