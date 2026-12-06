@@ -124,8 +124,14 @@ export interface MonthlyTask extends Task {
   target?: string;
 }
 
+export interface MonthlyPlanProgress {
+  total: number;
+  completed: number;
+}
+
 export interface MonthlyTasksPage {
   tasks: MonthlyTask[];
+  progress: MonthlyPlanProgress;
   nextPageToken?: string;
 }
 

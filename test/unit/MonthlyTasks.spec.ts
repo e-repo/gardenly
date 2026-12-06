@@ -11,7 +11,7 @@ import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
-import { VApp, VInfiniteScroll } from 'vuetify/components';
+import { VApp, VInfiniteScroll, VProgressLinear } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type {
   GardenRepository,
@@ -19,6 +19,7 @@ import type {
   WeatherForecast,
 } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
+import MonthlyProgress from '~/modules/tasks/components/MonthlyProgress.vue';
 import MonthlyTasks from '~/modules/tasks/components/MonthlyTasks.vue';
 import TaskCompletionNotice from '~/modules/tasks/components/TaskCompletionNotice.vue';
 import TaskDetails from '~/modules/tasks/components/TaskDetails.vue';
@@ -43,6 +44,8 @@ const TestHost = defineComponent({
 });
 
 const now = new Date('2026-04-30T21:00:00Z');
+const progressIndicator =
+  '[role="progressbar"][aria-label="Выполнение месячного плана"]';
 
 vi.stubGlobal('visualViewport', {
   scale: 1,
@@ -110,6 +113,47 @@ afterEach(() => {
 });
 
 describe('Monthly tasks', () => {
+  it('shows progress for the whole month before loading the remaining tasks', async () => {
+    const repository = new MockGardenRepository(now);
+    const late = await repository.createTask({
+      plotId: 'dacha',
+      title: 'Inspect the garden fence',
+      date: '2026-05-31',
+    });
+    await repository.completeTask(late.id, {
+      performedAt: '2026-05-31T08:00:00Z',
+    });
+    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const wrapper = await mountTasks(repository, 'dacha');
+
+    expect(readPlan).toHaveBeenCalledExactlyOnceWith('dacha', '2026-05');
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(100);
+    expect(wrapper.text()).not.toContain(late.title);
+    const progress = wrapper.get(progressIndicator);
+    expect(progress.attributes('aria-valuetext')).toBe('Выполнено 1 из 111');
+    expect(
+      wrapper
+        .getComponent(MonthlyProgress)
+        .getComponent(VProgressLinear)
+        .props('chunkCount'),
+    ).toBe(111);
+    expect(wrapper.text()).toMatch(/0,9\s*%/);
+  });
+
+  it('shows the empty month without a progress indicator', async () => {
+    const repository = new MockGardenRepository(now);
+    const home = await repository.getPlot('home');
+    if (!home) throw new Error('Expected the home plot');
+    const empty = await repository.createPlot({
+      name: 'Empty plot',
+      location: home.location,
+    });
+    const wrapper = await mountTasks(repository, empty.id);
+
+    expect(wrapper.text()).toContain('На этот месяц работ пока нет.');
+    expect(wrapper.find(progressIndicator).exists()).toBe(false);
+  });
+
   it('validates treatment fields, keeps the draft on a save failure and sends the plot time as UTC', async () => {
     const repository = new MockGardenRepository(now);
     const save = vi
@@ -201,6 +245,7 @@ describe('Monthly tasks', () => {
         return finish(id, input);
       });
     const undo = vi.spyOn(repository, 'undoTaskCompletion');
+    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
     const wrapper = await mountTasks(repository, 'home');
     const title = 'Осмотреть места для будущих посадок';
     const row = wrapper.get('a[href="/tasks/system-inspect-beds"]');
@@ -217,10 +262,21 @@ describe('Monthly tasks', () => {
     });
     expect(row.text()).not.toContain('Выполнена');
     expect(action.element.disabled).toBe(true);
+    expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
+      '0',
+    );
+    expect(readPlan).toHaveBeenCalledTimes(1);
     deferred.resolve(undefined);
     await flushPromises();
 
     expect(row.text()).toContain('Выполнена');
+    expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
+      '1',
+    );
+    expect(wrapper.text()).toMatch(/100\s*%/);
+    expect(readPlan).toHaveBeenLastCalledWith('home', '2026-05', {
+      pageSize: 1,
+    });
     const [event] = await repository.getCareEvents('home');
     const body = new DOMWrapper(document.body);
     expect(body.text()).toContain(`Задача «${title}» выполнена`);
@@ -234,7 +290,66 @@ describe('Monthly tasks', () => {
       event?.id,
     );
     expect(row.text()).not.toContain('Выполнена');
+    expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
+      '0',
+    );
     expect(await repository.getCareEvents('home')).toEqual([]);
+  });
+
+  it('ignores a completion summary that arrives after the undo summary', async () => {
+    const repository = new MockGardenRepository(now);
+    const wrapper = await mountTasks(repository, 'home');
+    const lateRead = Promise.withResolvers<MonthlyTasksPage>();
+    vi.spyOn(repository, 'getMonthlyTasks').mockReturnValueOnce(
+      lateRead.promise,
+    );
+    await wrapper.vm.$router.push('/tasks/system-inspect-beds');
+    await flushPromises();
+    await wrapper.getComponent(TaskDetails).get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find(progressIndicator).exists()).toBe(false);
+    const completedPage = await repository.getMonthlyTasks('home', '2026-05');
+
+    const undo = new DOMWrapper(document.body)
+      .findAll('button')
+      .find((button) => button.text() === 'Отменить');
+    if (!undo) throw new Error('Expected an undo action');
+    await undo.trigger('click');
+    await flushPromises();
+    lateRead.resolve(completedPage);
+    await flushPromises();
+
+    expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
+      '0',
+    );
+  });
+
+  it('retries a failed progress refresh without replacing the loaded plan', async () => {
+    const repository = new MockGardenRepository(now);
+    const wrapper = await mountTasks(repository, 'dacha');
+    const pagination = wrapper.get('.monthly-plan__pagination').element;
+    const readPlan = vi
+      .spyOn(repository, 'getMonthlyTasks')
+      .mockRejectedValueOnce(new Error('Progress unavailable'));
+    await wrapper.vm.$router.push('/tasks/system-inspect-apples');
+    await flushPromises();
+    await wrapper.getComponent(TaskDetails).get('button').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find(progressIndicator).exists()).toBe(false);
+    const alert = wrapper.get('section [role="alert"]');
+    expect(alert.text()).toBe('Не удалось обновить прогресс месячного плана.');
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(100);
+    await wrapper.get('section button:not([aria-label])').trigger('click');
+    await flushPromises();
+
+    expect(readPlan).toHaveBeenLastCalledWith('dacha', '2026-05', {
+      pageSize: 1,
+    });
+    expect(wrapper.get(progressIndicator).attributes('aria-valuetext')).toBe(
+      'Выполнено 1 из 110',
+    );
+    expect(wrapper.get('.monthly-plan__pagination').element).toBe(pagination);
   });
 
   it('allows a completion retry and keeps the undo action available after a failure', async () => {
@@ -504,6 +619,7 @@ describe('Monthly tasks', () => {
     const createTask = vi
       .spyOn(repository, 'createTask')
       .mockRejectedValueOnce(new Error('Save unavailable'));
+    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
     const wrapper = await mountTasks(repository, 'dacha');
     const dialog = await openTaskForm(wrapper);
     const title = dialog.get<HTMLInputElement>('input[type="text"]');
@@ -520,6 +636,7 @@ describe('Monthly tasks', () => {
     expect(title.element.value).toBe('  Подготовить садовый инструмент  ');
     expect(date.element.value).toBe('2026-05-10');
     expect(wrapper.text()).not.toContain('Подготовить садовый инструмент');
+    expect(readPlan).toHaveBeenCalledTimes(1);
 
     await dialog.get('form').trigger('submit');
     await flushPromises();
@@ -529,6 +646,12 @@ describe('Monthly tasks', () => {
       title: 'Подготовить садовый инструмент',
       date: '2026-05-10',
     });
+    expect(readPlan).toHaveBeenLastCalledWith('dacha', '2026-05', {
+      pageSize: 1,
+    });
+    expect(wrapper.get(progressIndicator).attributes('aria-valuemax')).toBe(
+      '111',
+    );
     expect(
       wrapper
         .findAll('section [role="listitem"]')

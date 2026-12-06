@@ -15,6 +15,7 @@ export const useTaskCompletionStore = defineStore('task-completion', () => {
   const statuses = shallowReactive(new Map<string, Task['status']>());
   const pending = shallowReactive(new Set<string>());
   const undoable = shallowRef<UndoableCompletion | null>(null);
+  const lastChangedTask = shallowRef<Task>();
   const completeError = 'notifications.errors.completeTask';
   const undoError = 'notifications.errors.undoTaskCompletion';
 
@@ -34,6 +35,7 @@ export const useTaskCompletionStore = defineStore('task-completion', () => {
     try {
       const result = await repository.completeTask(task.id, input);
       statuses.set(task.id, result.task.status);
+      lastChangedTask.value = result.task;
       if (task.type !== 'treatment') {
         undoable.value = {
           taskId: task.id,
@@ -69,6 +71,7 @@ export const useTaskCompletionStore = defineStore('task-completion', () => {
     try {
       const task = await repository.undoTaskCompletion(taskId, eventId);
       statuses.set(taskId, task.status);
+      lastChangedTask.value = task;
       dismissUndo(eventId);
     } catch {
       notifications.showError(undoError);
@@ -77,5 +80,14 @@ export const useTaskCompletionStore = defineStore('task-completion', () => {
     }
   }
 
-  return { statuses, pending, undoable, status, complete, dismissUndo, undo };
+  return {
+    statuses,
+    pending,
+    undoable,
+    lastChangedTask,
+    status,
+    complete,
+    dismissUndo,
+    undo,
+  };
 });

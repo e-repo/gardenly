@@ -2,6 +2,7 @@
 import { RouterLink } from 'vue-router';
 import { localCalendarDate } from '~/domain/calendar';
 import type {
+  MonthlyPlanProgress,
   MonthlyTask,
   MonthlyTasksPage,
   Plot,
@@ -9,10 +10,18 @@ import type {
 } from '~/domain/garden';
 import { compareTaskOrder } from '~/domain/task-order';
 import { useTaskCompletionStore } from '../task-completion-store';
+import MonthlyProgress from './MonthlyProgress.vue';
 import TaskCreateDialog from './TaskCreateDialog.vue';
 
+type Progress =
+  { status: 'loading' | 'error' } | ({ status: 'ready' } & MonthlyPlanProgress);
+
 type Plan =
-  { status: 'loading' | 'error' } | ({ status: 'ready' } & MonthlyTasksPage);
+  | { status: 'loading' | 'error' }
+  | ({ status: 'ready'; progress: Progress } & Omit<
+      MonthlyTasksPage,
+      'progress'
+    >);
 
 const props = defineProps<{ plot: Plot }>();
 const repository = useGardenRepository();
@@ -41,6 +50,7 @@ const plotDateHint = computed(() => {
   }).format(observedAt.value);
 });
 let activeRead: { plotId: string; month: string } | undefined;
+let latestProgressRead: symbol | undefined;
 
 watch(
   () => props.plot.id,
@@ -63,7 +73,11 @@ watch(
     try {
       const page = await repository.getMonthlyTasks(plotId, requestedMonth);
       if (activeRead === read) {
-        plan.value = { status: 'ready', ...page };
+        plan.value = {
+          ...page,
+          status: 'ready',
+          progress: { status: 'ready', ...page.progress },
+        };
       }
     } catch {
       if (activeRead === read) {
@@ -113,9 +127,9 @@ async function loadMore({
     }
 
     plan.value = {
-      status: 'ready',
-      ...page,
+      ...current,
       tasks: mergeTasks(current.tasks, page.tasks),
+      nextPageToken: page.nextPageToken,
     };
     done(page.nextPageToken ? 'ok' : 'empty');
   } catch {
@@ -123,18 +137,57 @@ async function loadMore({
   }
 }
 
-function showCreatedTask(task: Task): void {
-  if (task.plotId !== props.plot.id || task.date.slice(0, 7) !== month.value) {
-    return;
+async function refreshProgress(): Promise<void> {
+  const read = activeRead;
+  if (!read || plan.value.status !== 'ready') return;
+
+  const request = Symbol();
+  latestProgressRead = request;
+  plan.value = { ...plan.value, progress: { status: 'loading' } };
+
+  let progress: Progress;
+  try {
+    const page = await repository.getMonthlyTasks(read.plotId, read.month, {
+      pageSize: 1,
+    });
+    progress = { status: 'ready', ...page.progress };
+  } catch {
+    progress = { status: 'error' };
   }
 
+  if (activeRead === read && latestProgressRead === request) {
+    plan.value = { ...plan.value, progress };
+  }
+}
+
+function updateProgress(): void {
   if (plan.value.status !== 'ready') {
     reload.value += 1;
     return;
   }
-
-  plan.value = { ...plan.value, tasks: mergeTasks(plan.value.tasks, [task]) };
+  void refreshProgress();
 }
+
+function belongsToPlan(task: Task): boolean {
+  return task.plotId === props.plot.id && task.date.slice(0, 7) === month.value;
+}
+
+function showCreatedTask(task: Task): void {
+  if (!belongsToPlan(task)) return;
+
+  if (plan.value.status === 'ready') {
+    plan.value = { ...plan.value, tasks: mergeTasks(plan.value.tasks, [task]) };
+  }
+  updateProgress();
+}
+
+watch(
+  () => completion.lastChangedTask,
+  (task) => {
+    if (task && belongsToPlan(task)) updateProgress();
+  },
+  { flush: 'sync' },
+);
 </script>
 
 <template>
@@ -182,6 +235,22 @@ function showCreatedTask(task: Task): void {
       </v-card-actions>
     </template>
     <v-card-text v-else-if="plan.status === 'ready'">
+      <MonthlyProgress
+        v-if="plan.progress.status === 'ready' && plan.progress.total > 0"
+        :completed="plan.progress.completed"
+        :total="plan.progress.total"
+      />
+      <div v-else-if="plan.progress.status === 'error'" class="mb-3">
+        <p role="alert">{{ $t('pages.tasks.progress.loadError') }}</p>
+        <v-btn
+          variant="text"
+          color="primary"
+          :height="44"
+          @click="refreshProgress"
+        >
+          {{ $t('pages.tasks.retry') }}
+        </v-btn>
+      </div>
       <p v-if="plan.tasks.length === 0 && !plan.nextPageToken">
         {{ $t('pages.tasks.emptyPlan') }}
       </p>

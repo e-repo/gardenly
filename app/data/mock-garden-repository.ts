@@ -451,16 +451,19 @@ export class MockGardenRepository implements GardenRepository {
       return Promise.reject(new Error('Некорректный токен страницы задач'));
     }
 
-    const tasks = this.tasks
-      .filter(
-        (task) =>
-          task.plotId === plotId &&
-          task.date.slice(0, 7) === month &&
-          (!cursor || compareTaskOrder(task, cursor) > 0),
-      )
+    const monthlyTasks = this.tasks.filter(
+      (task) => task.plotId === plotId && task.date.slice(0, 7) === month,
+    );
+    const tasks = monthlyTasks
+      .filter((task) => !cursor || compareTaskOrder(task, cursor) > 0)
       .sort(compareTaskOrder);
 
     const result: MonthlyTasksPage = {
+      progress: {
+        total: monthlyTasks.length,
+        completed: monthlyTasks.filter(({ status }) => status === 'completed')
+          .length,
+      },
       tasks: structuredClone(tasks.slice(0, pageSize)).map((task) => {
         const target = this.taskTarget(task.plantId);
         return target ? { ...task, target } : task;
