@@ -14,7 +14,7 @@ defineSlots<{
 <template>
   <header class="d-flex align-start ga-2 pb-5">
     <slot name="leading" />
-    <div class="detail-header__text flex-grow-1 text-center pt-2">
+    <div class="detail-header__text flex-grow-1 text-left pt-2">
       <h1 :id="titleId" class="text-h6">{{ title }}</h1>
       <p v-if="subtitle" class="text-body-2 text-blue-grey-darken-2 mt-1">
         {{ subtitle }}
