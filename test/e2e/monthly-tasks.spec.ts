@@ -21,6 +21,21 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   await expect(
     page.getByText('Осмотреть яблони', { exact: true }),
   ).toBeVisible();
+  await page.evaluate(async () => {
+    const repository =
+      document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
+        .$gardenRepository;
+    if (!repository) throw new Error('Garden repository unavailable');
+    await Promise.all(
+      Array.from({ length: 99 }, (_, index) =>
+        repository.createTask({
+          plotId: 'home',
+          title: 'Запланированная работа ' + String(index + 1),
+          date: '2026-05-15',
+        }),
+      ),
+    );
+  });
 
   await home.click();
   await expect(page).toHaveURL(/\/tasks\?plotId=home$/);
@@ -29,7 +44,11 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   await expect(
     plan.getByText('Осмотреть места для будущих посадок'),
   ).toBeVisible();
-  await plan.getByRole('button', { name: 'Добавить задачу' }).click();
+  await expect(plan.getByRole('listitem')).toHaveCount(100);
+  const addTask = plan.getByRole('button', { name: 'Добавить задачу' });
+  await expect(addTask).toBeInViewport();
+  expect(await addTask.boundingBox()).toMatchObject({ width: 44, height: 44 });
+  await addTask.click();
 
   const dialog = page.getByRole('dialog', { name: 'Добавить задачу' });
   await expect(dialog.getByText('Участок: Дом')).toBeVisible();

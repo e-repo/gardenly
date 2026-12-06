@@ -73,7 +73,9 @@ async function mountTasks(
 }
 
 async function openTaskForm(wrapper: Awaited<ReturnType<typeof mountTasks>>) {
-  await wrapper.get('section button').trigger('click');
+  await wrapper
+    .get('section button[aria-label="Добавить задачу"]')
+    .trigger('click');
   await flushPromises();
   return new DOMWrapper(document.body).get('[role="dialog"]');
 }
@@ -194,7 +196,7 @@ describe('Monthly tasks', () => {
       'Не удалось загрузить задачи',
     );
     expect(wrapper.text()).toContain('+18 °C');
-    await wrapper.get('section button').trigger('click');
+    await wrapper.get('section button:not([aria-label])').trigger('click');
     await flushPromises();
 
     expect(wrapper.text()).toContain('Осмотреть яблони');

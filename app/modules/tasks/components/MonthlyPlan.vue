@@ -71,13 +71,22 @@ function showCreatedTask(task: Task): void {
     variant="outlined"
     class="monthly-plan"
   >
-    <v-card-title :id="headingId" tag="h2" class="text-wrap">
-      {{
-        $t('pages.tasks.planTitle', {
-          month: $t(`pages.tasks.months.${monthNumber}`),
-        })
-      }}
-    </v-card-title>
+    <div class="d-flex align-center justify-space-between pe-3 py-1">
+      <v-card-title :id="headingId" tag="h2" class="text-wrap flex-shrink-1">
+        {{
+          $t('pages.tasks.planTitle', {
+            month: $t(`pages.tasks.months.${monthNumber}`),
+          })
+        }}
+      </v-card-title>
+      <div v-show="plan.status === 'ready'" class="flex-shrink-0">
+        <TaskCreateDialog
+          :plot="plot"
+          @opened="observedAt = $event"
+          @created="showCreatedTask"
+        />
+      </div>
+    </div>
     <v-card-text
       v-if="plan.status === 'loading'"
       class="d-flex align-center ga-3"
@@ -116,13 +125,6 @@ function showCreatedTask(task: Task): void {
         </li>
       </ul>
     </v-card-text>
-    <v-card-actions v-show="plan.status === 'ready'">
-      <TaskCreateDialog
-        :plot="plot"
-        @opened="observedAt = $event"
-        @created="showCreatedTask"
-      />
-    </v-card-actions>
   </v-card>
 </template>
 

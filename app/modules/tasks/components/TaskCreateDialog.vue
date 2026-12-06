@@ -77,14 +77,13 @@ async function save(): Promise<void> {
     <template #activator="{ props: activatorProps }">
       <v-btn
         v-bind="activatorProps"
+        :aria-label="$t('pages.tasks.form.add')"
         color="primary"
         variant="tonal"
-        prepend-icon="mdi-plus"
+        icon="mdi-plus"
+        :width="44"
         :height="44"
-        class="text-none"
-      >
-        {{ $t('pages.tasks.form.add') }}
-      </v-btn>
+      />
     </template>
     <v-card>
       <v-card-title :id="dialogTitleId" tag="h2" class="text-wrap">{{
