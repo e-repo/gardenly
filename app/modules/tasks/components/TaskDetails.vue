@@ -64,9 +64,10 @@ function markTask(): void {
   const { task } = state.value.details;
   if (task.type === 'treatment') {
     treatmentOpen.value = true;
-  } else {
-    void completion.complete(task);
+    return;
   }
+
+  void completion.complete(task);
 }
 </script>
 
