@@ -62,8 +62,6 @@ function select(plotId: string | null | undefined): void {
         :model-value="selected.id"
         :aria-label="$t('pages.tasks.plotLabel')"
         color="primary"
-        base-color="primary"
-        variant="flat"
         mandatory
         divided
         role="group"
@@ -75,18 +73,10 @@ function select(plotId: string | null | undefined): void {
           :key="plot.id"
           :value="plot.id"
           :aria-pressed="plot.id === selected.id"
+          :variant="plot.id === selected.id ? 'flat' : 'text'"
           :height="44"
           class="text-none"
         >
-          <template #prepend>
-            <v-icon
-              icon="mdi-check"
-              size="small"
-              :class="{
-                'plot-selector__check--hidden': plot.id !== selected.id,
-              }"
-            />
-          </template>
           {{ plot.name }}
         </v-btn>
       </v-btn-toggle>
@@ -141,10 +131,6 @@ function select(plotId: string | null | undefined): void {
 
 .plot-selector__toggle :deep(.v-btn) {
   --v-activated-opacity: 0;
-}
-
-.plot-selector__check--hidden {
-  visibility: hidden;
 }
 
 .plot-selector__name {

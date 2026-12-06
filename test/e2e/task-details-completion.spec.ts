@@ -11,7 +11,11 @@ test('opens task details from the timeline and undoes completion above the navig
   const home = page.getByRole('button', { name: 'Дом', exact: true });
   const dacha = page.getByRole('button', { name: 'Дача', exact: true });
   await expect(home).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+  await expect(dacha).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await dacha.click();
   await expect(dacha).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+  await expect(home).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await home.click();
   const row = page.getByRole('listitem').filter({ hasText: title });
   await expect(row.getByRole('checkbox')).toHaveCount(0);
   await row.getByRole('link').getByText('08.05', { exact: true }).click();
@@ -24,6 +28,14 @@ test('opens task details from the timeline and undoes completion above the navig
   await expect(back).toHaveText('');
   await expect(back).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const completion = page.getByRole('button', { name: 'Отметить выполненной' });
+  const card = page.getByRole('region', { name: title });
+  const cardBounds = await card.boundingBox();
+  const actionBounds = await completion.boundingBox();
+  if (!cardBounds || !actionBounds)
+    throw new Error('Missing card or completion bounds');
+  expect(actionBounds.x).toBe(cardBounds.x);
+  expect(actionBounds.width).toBe(cardBounds.width);
+  expect(actionBounds.y).toBeGreaterThan(cardBounds.y + cardBounds.height);
   await completion.click();
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
   const undo = page.getByRole('button', { name: 'Отменить', exact: true });

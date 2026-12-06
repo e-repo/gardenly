@@ -14,6 +14,7 @@ const { locale } = useI18n();
 const state = shallowRef<DetailsState>({ status: 'loading' });
 const reload = shallowRef(0);
 const treatmentOpen = shallowRef(false);
+const titleId = useId();
 
 const backLink = computed(() => ({
   path: '/tasks',
@@ -80,7 +81,10 @@ function markTask(): void {
         color="blue-grey-darken-2"
         :aria-label="$t('pages.tasks.details.back')"
       />
-      <h1 class="text-h5 pb-5 pt-2 flex-grow-1 task-details__title">
+      <h1
+        :id="titleId"
+        class="text-h5 pb-5 pt-2 flex-grow-1 task-details__title"
+      >
         {{
           state.status === 'ready'
             ? state.details.task.title
@@ -110,58 +114,62 @@ function markTask(): void {
         {{ $t('pages.tasks.retry') }}
       </v-btn>
     </div>
-    <v-card
-      v-else-if="state.status === 'ready'"
-      variant="outlined"
-      class="task-details"
-    >
-      <v-card-text>
-        <dl class="task-details__summary">
-          <dt>{{ $t('pages.tasks.plotLabel') }}</dt>
-          <dd>{{ state.plot.name }}</dd>
-          <template v-if="state.details.target">
-            <dt>{{ $t('pages.tasks.details.target') }}</dt>
-            <dd>{{ state.details.target }}</dd>
+    <template v-else-if="state.status === 'ready'">
+      <v-card
+        tag="section"
+        :aria-labelledby="titleId"
+        variant="outlined"
+        class="task-details"
+      >
+        <v-card-text>
+          <dl class="task-details__summary">
+            <dt>{{ $t('pages.tasks.plotLabel') }}</dt>
+            <dd>{{ state.plot.name }}</dd>
+            <template v-if="state.details.target">
+              <dt>{{ $t('pages.tasks.details.target') }}</dt>
+              <dd>{{ state.details.target }}</dd>
+            </template>
+            <dt>{{ $t('pages.tasks.details.plannedDate') }}</dt>
+            <dd>
+              <time :datetime="state.details.task.date">{{ plannedDate }}</time>
+            </dd>
+            <dt>{{ $t('pages.tasks.details.status') }}</dt>
+            <dd>
+              {{
+                $t(
+                  `pages.tasks.details.statuses.${completion.status(state.details.task)}`,
+                )
+              }}
+            </dd>
+          </dl>
+          <template v-if="state.details.instruction">
+            <h2 class="text-subtitle-1 mt-5 mb-1">
+              {{ $t('pages.tasks.details.instruction') }}
+            </h2>
+            <p>{{ state.details.instruction }}</p>
           </template>
-          <dt>{{ $t('pages.tasks.details.plannedDate') }}</dt>
-          <dd>
-            <time :datetime="state.details.task.date">{{ plannedDate }}</time>
-          </dd>
-          <dt>{{ $t('pages.tasks.details.status') }}</dt>
-          <dd>
-            {{
-              $t(
-                `pages.tasks.details.statuses.${completion.status(state.details.task)}`,
-              )
-            }}
-          </dd>
-        </dl>
-        <template v-if="state.details.instruction">
-          <h2 class="text-subtitle-1 mt-5 mb-1">
-            {{ $t('pages.tasks.details.instruction') }}
-          </h2>
-          <p>{{ state.details.instruction }}</p>
-        </template>
-      </v-card-text>
-      <v-card-actions v-if="completion.status(state.details.task) === 'open'">
-        <v-btn
-          color="primary"
-          variant="elevated"
-          min-height="44"
-          :loading="completion.pending.has(state.details.task.id)"
-          :disabled="completion.pending.has(state.details.task.id)"
-          @click="markTask"
-        >
-          {{ $t('pages.tasks.completion.mark') }}
-        </v-btn>
-      </v-card-actions>
+        </v-card-text>
+      </v-card>
+      <v-btn
+        v-if="completion.status(state.details.task) === 'open'"
+        block
+        class="mt-4"
+        color="primary"
+        variant="elevated"
+        min-height="44"
+        :loading="completion.pending.has(state.details.task.id)"
+        :disabled="completion.pending.has(state.details.task.id)"
+        @click="markTask"
+      >
+        {{ $t('pages.tasks.completion.mark') }}
+      </v-btn>
       <TaskTreatmentDialog
         v-if="treatmentOpen"
         :task="state.details.task"
         :time-zone="state.plot.location.timezone"
         @close="treatmentOpen = false"
       />
-    </v-card>
+    </template>
   </div>
 </template>
 
