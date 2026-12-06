@@ -38,8 +38,13 @@ test('opens task details from the timeline and undoes completion above the navig
   expect(actionBounds.y).toBeGreaterThan(cardBounds.y + cardBounds.height);
   await completion.click();
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
+  const notice = page.getByText(`Задача «${title}» выполнена`, { exact: true });
+  await expect(notice).toHaveCSS('color', 'rgb(38, 50, 56)');
+  await notice.click();
+  await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
   const undo = page.getByRole('button', { name: 'Отменить', exact: true });
   await expect(undo).toBeInViewport();
+  await expect(undo).toHaveCSS('color', 'rgb(0, 77, 64)');
   const undoBounds = await undo.boundingBox();
   const navBounds = await page
     .getByRole('link', { name: 'Задачи', exact: true })
