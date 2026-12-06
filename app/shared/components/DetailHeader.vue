@@ -20,7 +20,8 @@ defineSlots<{
       role="group"
       :aria-label="$t('navigation.detailActions')"
       flat
-      color="teal-lighten-5"
+      color="surface"
+      border="b teal-lighten-3 opacity-100"
       density="prominent"
       :height="28"
     >

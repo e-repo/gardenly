@@ -25,7 +25,7 @@ test('opens task details from the timeline and undoes completion above the navig
     page.getByText('Проверьте освещённость', { exact: false }),
   ).toBeVisible();
   const actions = page.getByRole('group', { name: 'Действия экрана' });
-  await expect(actions).toHaveCSS('background-color', 'rgb(224, 242, 241)');
+  await expect(actions).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(actions.getByRole('heading')).toHaveCount(0);
   const back = actions.getByRole('link', { name: 'К списку задач' });
   await expect(back).toHaveText('');

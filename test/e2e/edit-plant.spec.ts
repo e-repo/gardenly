@@ -70,7 +70,9 @@ test('edits a planting at 390 px and returns to the updated row', async ({
   const actions = page.getByRole('group', { name: 'Действия экрана' });
   const back = actions.getByRole('button', { name: 'К участку' });
   await expect(actions).toHaveCSS('position', 'fixed');
-  await expect(actions).toHaveCSS('background-color', 'rgb(224, 242, 241)');
+  await expect(actions).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(actions).toHaveCSS('border-bottom-width', '1px');
+  await expect(actions).toHaveCSS('border-bottom-color', 'rgb(128, 203, 196)');
   await expect
     .poll(() => actions.boundingBox())
     .toMatchObject({
