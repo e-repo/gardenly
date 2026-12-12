@@ -220,23 +220,19 @@ describe('PlotDetails', () => {
 });
 
 describe('PlotDetails add plant', () => {
-  it('links to plant creation below the categories', async () => {
-    const wrapper = await mountDetails(new MockGardenRepository(), 'dacha');
-    await flushPromises();
+  it.each(['dacha', 'home'])(
+    'places care history directly above plant creation on %s',
+    async (plotId) => {
+      const wrapper = await mountDetails(new MockGardenRepository(), plotId);
+      await flushPromises();
 
-    const link = wrapper.find('a[href="/plots/dacha/plants/new"]');
-    expect(link.exists()).toBe(true);
-    expect(link.text()).toContain('Добавить растение');
-  });
-
-  it('offers the first plant action in an empty composition', async () => {
-    const wrapper = await mountDetails(new MockGardenRepository(), 'home');
-    await flushPromises();
-
-    const link = wrapper.find('a[href="/plots/home/plants/new"]');
-    expect(link.exists()).toBe(true);
-    expect(link.text()).toContain('Добавить растение');
-  });
+      const history = wrapper.get(`a[href="/plots/${plotId}/history"]`);
+      const add = wrapper.get(`a[href="/plots/${plotId}/plants/new"]`);
+      expect(history.text()).toBe('История ухода');
+      expect(add.text()).toContain('Добавить растение');
+      expect(history.element.nextElementSibling).toBe(add.element);
+    },
+  );
 
   it('shows a created plant in its section with an updated count', async () => {
     const wrapper = await mountDetails(new MockGardenRepository(), 'dacha');

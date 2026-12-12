@@ -132,31 +132,9 @@ async function onLoadMore(
       </template>
     </div>
 
-    <v-btn
-      block
-      class="mb-4 text-none history-link"
-      variant="outlined"
-      color="primary"
-      prepend-icon="mdi-history"
-      :min-height="44"
-      :to="`/plots/${encodeURIComponent(store.plot.id)}/history`"
-    >
-      {{ $t('pages.history.title') }}
-    </v-btn>
-
     <p v-if="orderedSummaries.length === 0" class="text-body-1 text-blue-grey">
       {{ $t('pages.plotDetails.emptyPlants') }}
     </p>
-    <v-btn
-      v-if="orderedSummaries.length === 0"
-      block
-      color="primary"
-      :to="`/plots/${store.plot.id}/plants/new`"
-      prepend-icon="mdi-plus"
-    >
-      {{ $t('pages.plotDetails.addPlant') }}
-    </v-btn>
-
     <v-expansion-panels
       v-else
       class="plot-categories"
@@ -214,8 +192,20 @@ async function onLoadMore(
         </v-expansion-panel-text>
       </v-expansion-panel>
     </v-expansion-panels>
+
     <v-btn
-      v-if="orderedSummaries.length > 0"
+      block
+      class="mt-4 text-none history-link"
+      variant="outlined"
+      color="primary"
+      prepend-icon="mdi-history"
+      :min-height="44"
+      :to="`/plots/${encodeURIComponent(store.plot.id)}/history`"
+    >
+      {{ $t('pages.history.title') }}
+    </v-btn>
+
+    <v-btn
       block
       color="primary"
       :to="`/plots/${store.plot.id}/plants/new`"
