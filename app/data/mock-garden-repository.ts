@@ -1,10 +1,14 @@
 import type {
   AdministrativeArea,
   CareEvent,
+  CareEventsPage,
+  CareEventsPageRequest,
+  CarePeriod,
   CompleteTaskInput,
   Culture,
   CultureCategory,
   GardenRepository,
+  ManualCareInput,
   MonthlyTasksPage,
   MonthlyTasksPageRequest,
   NewPlantInput,
@@ -24,7 +28,13 @@ import type {
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
-import { isCalendarDate, isUtcInstant, utcInstant } from '~/domain/calendar';
+import { careWorkTypes } from '~/domain/garden';
+import {
+  localCalendarDate,
+  isCalendarDate,
+  isUtcInstant,
+  utcInstant,
+} from '~/domain/calendar';
 import { compareTaskOrder } from '~/domain/task-order';
 import careEventsData from './mock/care-events.json';
 import culturesData from './mock/cultures.json';
@@ -48,17 +58,14 @@ const cultureNameById = new Map(
 );
 
 const DEFAULT_PLANTS_PAGE_SIZE = 10;
-const MAX_MONTHLY_TASKS_PAGE_SIZE = 100;
+const MAX_PAGE_SIZE = 100;
 
-function monthlyTasksPageSize(requestedSize = 0): number | undefined {
+function normalizePageSize(requestedSize = 0): number | undefined {
   if (!Number.isInteger(requestedSize) || requestedSize < 0) {
     return undefined;
   }
 
-  return Math.min(
-    requestedSize || MAX_MONTHLY_TASKS_PAGE_SIZE,
-    MAX_MONTHLY_TASKS_PAGE_SIZE,
-  );
+  return Math.min(requestedSize || MAX_PAGE_SIZE, MAX_PAGE_SIZE);
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -188,11 +195,57 @@ function getPlantInputError(
   );
 }
 
+type CareCursor = Pick<CareEvent, 'id' | 'performedAt'>;
+
+function compareCareEvents(a: CareCursor, b: CareCursor): number {
+  return b.performedAt.localeCompare(a.performedAt) || a.id.localeCompare(b.id);
+}
+
+function isValidCarePeriod(period?: CarePeriod): boolean {
+  return (
+    !period ||
+    (isCalendarDate(period.start) &&
+      isCalendarDate(period.end) &&
+      period.start <= period.end)
+  );
+}
+
+function careQueryKey(
+  plotId: string,
+  { plantId, period }: CareEventsPageRequest,
+) {
+  return JSON.stringify([plotId, plantId, period?.start, period?.end]);
+}
+
+function isValidCompletion(input: CompleteTaskInput, treatment: boolean) {
+  return (
+    isUtcInstant(input.performedAt) &&
+    (!treatment ||
+      (isNonEmptyString(input.productName) && isNonEmptyString(input.dosage)))
+  );
+}
+
+function manualFields(input: ManualCareInput): ManualCareInput {
+  return {
+    type: input.type,
+    performedAt: input.performedAt,
+    plantId: input.plantId,
+    note: input.note?.trim() || undefined,
+    productName:
+      input.type === 'treatment' ? input.productName?.trim() : undefined,
+    dosage: input.type === 'treatment' ? input.dosage?.trim() : undefined,
+  };
+}
+
 export class MockGardenRepository implements GardenRepository {
   private readonly plots: Plot[] = structuredClone(plotsData as Plot[]);
   private plants: Plant[] = structuredClone(plantsData);
   private tasks: Task[];
   private readonly careEvents = structuredClone(careEventsData as CareEvent[]);
+  private readonly careCursors = new Map<
+    string,
+    { query: string; cursor: CareCursor }
+  >();
   private readonly completionEventByTaskId = new Map<string, string>();
   private readonly taskByPageToken = new Map<string, Task>();
   private readonly pageTokenByTaskId = new Map<string, string>();
@@ -417,6 +470,59 @@ export class MockGardenRepository implements GardenRepository {
     return Promise.resolve(weather ? structuredClone(weather) : null);
   }
 
+  private manualInputError(
+    plotId: string,
+    input: ManualCareInput,
+    original?: CareEvent,
+  ): Error | null {
+    if (!this.plots.some((plot) => plot.id === plotId))
+      return new Error('Участок не найден');
+    if (
+      input.plantId !== undefined &&
+      input.plantId !== original?.plantId &&
+      !this.plants.some(
+        (plant) => plant.plotId === plotId && plant.id === input.plantId,
+      )
+    ) {
+      return new Error('Посадка не найдена на участке');
+    }
+    if (
+      !careWorkTypes.includes(input.type) ||
+      !isValidCompletion(input, input.type === 'treatment') ||
+      Date.parse(input.performedAt) > Date.now()
+    ) {
+      return new Error('Некорректные данные работы');
+    }
+    return null;
+  }
+
+  createCareEvent(plotId: string, input: ManualCareInput): Promise<CareEvent> {
+    const error = this.manualInputError(plotId, input);
+    if (error) return Promise.reject(error);
+    const event: CareEvent = {
+      id: crypto.randomUUID(),
+      plotId,
+      source: 'manual',
+      createdAt: utcInstant(new Date()),
+      ...manualFields(input),
+    };
+    this.careEvents.push(event);
+    return Promise.resolve(structuredClone(event));
+  }
+
+  updateCareEvent(id: string, input: ManualCareInput): Promise<CareEvent> {
+    const index = this.careEvents.findIndex((event) => event.id === id);
+    const current = this.careEvents[index];
+    if (current?.source !== 'manual' || current.taskId !== undefined) {
+      return Promise.reject(new Error('Ручная запись не найдена'));
+    }
+    const error = this.manualInputError(current.plotId, input, current);
+    if (error) return Promise.reject(error);
+    const updated = { ...current, ...manualFields(input) };
+    this.careEvents[index] = updated;
+    return Promise.resolve(structuredClone(updated));
+  }
+
   getCareEvents(plotId: string): Promise<CareEvent[]> {
     if (!this.plots.some((plot) => plot.id === plotId)) {
       return Promise.resolve([]);
@@ -424,11 +530,66 @@ export class MockGardenRepository implements GardenRepository {
 
     const plotCareEvents = this.careEvents
       .filter((event) => event.plotId === plotId)
-      .sort((first, second) =>
-        second.performedAt.localeCompare(first.performedAt),
-      );
+      .sort(compareCareEvents);
 
     return Promise.resolve(structuredClone(plotCareEvents));
+  }
+
+  getCareEventsPage(
+    plotId: string,
+    page: CareEventsPageRequest = {},
+  ): Promise<CareEventsPage> {
+    const { plantId, period, pageToken } = page;
+    const size = normalizePageSize(page.pageSize);
+    if (!size || !isValidCarePeriod(period)) {
+      return Promise.reject(new Error('Некорректные параметры истории'));
+    }
+    const query = careQueryKey(plotId, page);
+    const previous = pageToken ? this.careCursors.get(pageToken) : undefined;
+    if (pageToken && previous?.query !== query) {
+      return Promise.reject(new Error('Некорректный токен страницы истории'));
+    }
+
+    const plot = this.plots.find((item) => item.id === plotId);
+    if (!plot) return Promise.resolve({ events: [] });
+    const matches = this.careEvents
+      .filter((event) => {
+        if (
+          event.plotId !== plotId ||
+          (plantId !== undefined && event.plantId !== plantId)
+        )
+          return false;
+        if (previous && compareCareEvents(event, previous.cursor) <= 0)
+          return false;
+        if (!period) return true;
+        const day = localCalendarDate(
+          new Date(event.performedAt),
+          plot.location.timezone,
+        );
+        return period.start <= day && day <= period.end;
+      })
+      .sort(compareCareEvents);
+
+    return Promise.resolve(this.carePage(matches, size, query));
+  }
+
+  private carePage(
+    matches: CareEvent[],
+    size: number,
+    query: string,
+  ): CareEventsPage {
+    const result: CareEventsPage = {
+      events: structuredClone(matches.slice(0, size)),
+    };
+    const last = matches[size - 1];
+    if (last && matches.length > size) {
+      result.nextPageToken = crypto.randomUUID();
+      this.careCursors.set(result.nextPageToken, {
+        query,
+        cursor: { id: last.id, performedAt: last.performedAt },
+      });
+    }
+    return result;
   }
 
   getMonthlyTasks(
@@ -436,7 +597,7 @@ export class MockGardenRepository implements GardenRepository {
     month: string,
     page: MonthlyTasksPageRequest = {},
   ): Promise<MonthlyTasksPage> {
-    const pageSize = monthlyTasksPageSize(page.pageSize);
+    const pageSize = normalizePageSize(page.pageSize);
     if (pageSize === undefined) {
       return Promise.reject(new Error('Некорректный размер страницы задач'));
     }
@@ -553,18 +714,14 @@ export class MockGardenRepository implements GardenRepository {
     }
 
     const isTreatment = task.type === 'treatment';
-    if (
-      !isUtcInstant(input.performedAt) ||
-      (isTreatment &&
-        (!isNonEmptyString(input.productName) ||
-          !isNonEmptyString(input.dosage)))
-    ) {
+    if (!isValidCompletion(input, isTreatment)) {
       return Promise.reject(new Error('Некорректные данные выполнения'));
     }
     const event: CareEvent = {
       id: crypto.randomUUID(),
       plotId: task.plotId,
       plantId: task.plantId,
+      source: 'task',
       taskId: task.id,
       type: task.type,
       performedAt: input.performedAt,

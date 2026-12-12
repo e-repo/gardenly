@@ -132,6 +132,18 @@ async function onLoadMore(
       </template>
     </div>
 
+    <v-btn
+      block
+      class="mb-4 text-none history-link"
+      variant="outlined"
+      color="primary"
+      prepend-icon="mdi-history"
+      :min-height="44"
+      :to="`/plots/${encodeURIComponent(store.plot.id)}/history`"
+    >
+      {{ $t('pages.history.title') }}
+    </v-btn>
+
     <p v-if="orderedSummaries.length === 0" class="text-body-1 text-blue-grey">
       {{ $t('pages.plotDetails.emptyPlants') }}
     </p>
@@ -216,6 +228,7 @@ async function onLoadMore(
 </template>
 
 <style scoped>
+.history-link,
 .plot-categories :deep(.v-expansion-panel) {
   border-color: rgb(var(--v-theme-teal-lighten-3));
 }

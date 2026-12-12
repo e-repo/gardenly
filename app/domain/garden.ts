@@ -77,14 +77,17 @@ export interface Culture {
   commonVarieties: string[];
 }
 
-export type CareWorkType =
-  | 'pruning'
-  | 'feeding'
-  | 'treatment'
-  | 'watering'
-  | 'inspection'
-  | 'transplanting'
-  | 'other';
+export const careWorkTypes = [
+  'pruning',
+  'feeding',
+  'treatment',
+  'watering',
+  'inspection',
+  'transplanting',
+  'other',
+] as const;
+
+export type CareWorkType = (typeof careWorkTypes)[number];
 
 export interface Task {
   id: string;
@@ -140,7 +143,14 @@ export interface MonthlyTasksPageRequest {
   pageToken?: string;
 }
 
+export interface ManualCareInput extends CompleteTaskInput {
+  type: CareWorkType;
+  plantId?: string;
+  note?: string;
+}
+
 export interface CareEvent {
+  source?: 'manual' | 'task';
   id: string;
   plotId: string;
   plantId?: string;
@@ -152,6 +162,23 @@ export interface CareEvent {
   note?: string;
   photoUrl?: string;
   createdAt: string;
+}
+
+export interface CarePeriod {
+  start: string;
+  end: string;
+}
+
+export interface CareEventsPageRequest {
+  plantId?: string;
+  period?: CarePeriod;
+  pageSize?: number;
+  pageToken?: string;
+}
+
+export interface CareEventsPage {
+  events: CareEvent[];
+  nextPageToken?: string;
 }
 
 export interface WeatherForecast {
@@ -202,5 +229,11 @@ export interface GardenRepository {
   getTask(id: string): Promise<TaskDetails | null>;
   completeTask(id: string, input: CompleteTaskInput): Promise<TaskCompletion>;
   undoTaskCompletion(id: string, eventId: string): Promise<Task>;
+  createCareEvent(plotId: string, input: ManualCareInput): Promise<CareEvent>;
+  updateCareEvent(id: string, input: ManualCareInput): Promise<CareEvent>;
+  getCareEventsPage(
+    plotId: string,
+    page?: CareEventsPageRequest,
+  ): Promise<CareEventsPage>;
   getCareEvents(plotId: string): Promise<CareEvent[]>;
 }

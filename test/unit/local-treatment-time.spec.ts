@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   localTreatmentFields,
   treatmentTimeToUtc,
-} from '~/modules/tasks/local-treatment-time';
+} from '~/shared/local-treatment-time';
 
 describe('Local treatment time', () => {
   it('uses the plot calendar date and time at midnight with a fractional offset', () => {

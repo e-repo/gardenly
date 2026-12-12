@@ -51,6 +51,7 @@ async function mountDetails(repository: GardenRepository, plotId: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/plots/:plotId/history', component: { template: '<div />' } },
       { path: '/garden', component: { template: '<div />' } },
       { path: '/plots/:plotId', component: { template: '<div />' } },
       { path: '/plots/:plotId/edit', component: { template: '<div />' } },
@@ -212,7 +213,9 @@ describe('PlotDetails', () => {
     );
     expect(wrapper.find('a[href="/plots/dacha/edit"]').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('Удалить');
-    expect(wrapper.text()).not.toContain('История');
+    expect(wrapper.get('a[href="/plots/dacha/history"]').text()).toBe(
+      'История ухода',
+    );
   });
 });
 

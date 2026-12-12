@@ -6,7 +6,7 @@ import {
   isClockTime,
   localTreatmentFields,
   treatmentTimeToUtc,
-} from '../local-treatment-time';
+} from '~/shared/local-treatment-time';
 import { useTaskCompletionStore } from '../task-completion-store';
 
 const props = defineProps<{ task: Task; timeZone: string }>();

@@ -54,6 +54,7 @@ async function mountDetails(repository: GardenRepository) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/plots/:plotId/history', component: { template: '<div />' } },
       { path: '/garden', component: { template: '<div />' } },
       { path: '/plots/:plotId', component: { template: '<div />' } },
       {

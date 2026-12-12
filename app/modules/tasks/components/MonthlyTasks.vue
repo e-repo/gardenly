@@ -3,7 +3,7 @@ import type { Plot, WeatherForecast } from '~/domain/garden';
 import { formatPlotLocation } from '~/shared/plot-location';
 import { formatTemperature, weatherIcon } from '~/shared/weather';
 import MonthlyPlan from './MonthlyPlan.vue';
-import PlotTaskSelector from './PlotTaskSelector.vue';
+import PlotSelector from '~/shared/components/PlotSelector.vue';
 
 const props = defineProps<{ requestedPlotId?: string }>();
 const emit = defineEmits<{ selectPlot: [plotId: string] }>();
@@ -72,7 +72,7 @@ watch(
     </v-btn>
   </div>
   <div v-else-if="selectedPlot">
-    <PlotTaskSelector
+    <PlotSelector
       :plots="plots"
       :selected="selectedPlot"
       @select="emit('selectPlot', $event)"
