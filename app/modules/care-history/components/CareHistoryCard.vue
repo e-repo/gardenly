@@ -10,7 +10,7 @@ import CareTimeline from './CareTimeline.vue';
 const props = defineProps<{ plot: Plot }>();
 const repository = useGardenRepository();
 const { t } = useI18n();
-const period = defineModel<CarePeriod>('period');
+const period = shallowRef<CarePeriod>();
 const plantId = shallowRef<string | null>(null);
 const plants = shallowRef<Map<string, string>>();
 const dialog = shallowRef<{ event?: CareEvent }>();

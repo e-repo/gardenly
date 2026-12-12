@@ -5,12 +5,19 @@ interface NuxtRoot extends Element {
   __vue_app__: { $nuxt: { $gardenRepository: GardenRepository } };
 }
 
+function drawer(page: Page) {
+  return page.getByRole('dialog', { name: 'История ухода', exact: true });
+}
+
 async function openHistory(page: Page) {
   await page.getByRole('link', { name: /Дача/ }).click();
-  await page.getByRole('link', { name: 'История ухода' }).click();
+  await page
+    .getByRole('group', { name: 'Действия экрана' })
+    .getByRole('link', { name: 'История ухода' })
+    .click();
   await expect(page).toHaveURL(/\/plots\/dacha\/history$/);
   await expect(
-    page.getByRole('heading', { name: 'История ухода' }),
+    drawer(page).getByRole('heading', { name: 'История ухода' }),
   ).toBeVisible();
 }
 
@@ -18,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-05-25T10:00:00Z'));
 });
 
-test('shows a completed task, switches plots and reorders an edited manual treatment at 320 px', async ({
+test('shows a completed task and reorders an edited manual treatment at 320 px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
@@ -27,15 +34,18 @@ test('shows a completed task, switches plots and reorders an edited manual treat
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Мой сад' }).click();
   await openHistory(page);
-  const rows = page.getByRole('listitem');
+  const rows = drawer(page).getByRole('listitem');
   await expect(rows.first()).toContainText('Яблоня Антоновка');
   await expect(rows.first()).toContainText('13:00');
   await expect(rows.first().getByRole('button')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Дом', exact: true }).click();
-  await expect(page).toHaveURL(/\/plots\/home\/history$/);
-  await expect(page.getByText(/Здесь пока нет работ/)).toBeVisible();
-  await page.getByRole('button', { name: 'Дача', exact: true }).click();
-  await expect(page).toHaveURL(/\/plots\/dacha\/history$/);
+  await expect(drawer(page)).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() => drawer(page).boundingBox())
+    .toEqual({ x: 16, y: 0, width: 304, height: 568 });
+  await expect(
+    drawer(page).getByRole('group', { name: 'Участок' }),
+  ).toHaveCount(0);
+  await expect(drawer(page).getByRole('navigation')).toHaveCount(0);
   await page.getByRole('button', { name: 'Записать работу' }).click();
   const dialog = page.getByRole('dialog', { name: 'Записать работу' });
   await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
@@ -56,7 +66,7 @@ test('shows a completed task, switches plots and reorders an edited manual treat
   await editor.getByRole('button', { name: 'Сохранить' }).click();
   await expect(rows.nth(1)).toContainText('Препарат для сада · 2 мл');
   await expect(rows).toHaveCount(5);
-  const timeline = await page.getByRole('list').boundingBox();
+  const timeline = await drawer(page).getByRole('list').boundingBox();
   if (!timeline) throw new Error('Missing timeline');
   for (const row of await rows.all()) {
     for (const element of await row
@@ -76,7 +86,7 @@ test('shows a completed task, switches plots and reorders an edited manual treat
   ).toBeLessThanOrEqual(320);
 });
 
-test('paginates a calendar range and preserves the period when switching plots', async ({
+test('paginates a calendar range inside the drawer and keeps the heading fixed', async ({
   page,
 }) => {
   await page.goto('/garden');
@@ -102,15 +112,98 @@ test('paginates a calendar range and preserves the period when switching plots',
   await calendar.getByRole('button', { name: / 13 мая 2026/ }).click();
   await calendar.getByRole('button', { name: 'Применить' }).click();
   await expect(period).toHaveValue('02.05.2026 – 13.05.2026');
-  const rows = page.getByRole('listitem');
+  const rows = drawer(page).getByRole('listitem');
   await expect(rows.first()).toContainText('Полив №13');
   await expect(rows).toHaveCount(10);
   await rows.last().scrollIntoViewIfNeeded();
   await expect(rows).toHaveCount(13);
   await expect(rows.last()).toContainText('Полив №2');
-  await page.getByRole('button', { name: 'Дом', exact: true }).click();
-  await expect(page).toHaveURL(/\/plots\/home\/history$/);
-  await expect(period).toHaveValue('02.05.2026 – 13.05.2026');
+  await expect(
+    drawer(page).getByRole('button', { name: 'Закрыть историю ухода' }),
+  ).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.getByRole('button', { name: 'Очистить период' }).click();
   await expect(period).toHaveValue('За всё время');
+});
+
+test('returns from a deep link to its plot and dismisses by tapping the scrim', async ({
+  page,
+}) => {
+  await page.goto('/plots/home/history');
+  await expect(drawer(page).getByText(/Здесь пока нет работ/)).toBeVisible();
+  await drawer(page)
+    .getByRole('button', { name: 'Закрыть историю ухода' })
+    .tap();
+  await expect(page).toHaveURL(/\/plots\/home$/);
+  await expect(
+    page.getByRole('heading', { name: 'Дом', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'История ухода' }).tap();
+  await expect(drawer(page)).toBeInViewport({ ratio: 1 });
+  await page.touchscreen.tap(8, 380);
+  await expect(page).toHaveURL(/\/plots\/home$/);
+  await expect(drawer(page)).toHaveCount(0);
+  await page.goto('/plots/missing/history');
+  await expect(page.getByText(/Участок не найден/)).toBeVisible();
+  await expect(drawer(page)).toHaveCount(0);
+});
+
+test('swipes right to restore the expanded category and scroll position', async ({
+  page,
+}) => {
+  await page.goto('/plots/dacha');
+  const category = page.getByRole('button', {
+    name: /Плодовые и ягодные культуры/,
+  });
+  await category.tap();
+  await expect(category).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    page.getByText('Вишня Молодёжная', { exact: true }).first(),
+  ).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
+    .toBeGreaterThan(1100);
+  await page.evaluate(() => {
+    window.scrollTo(0, 240);
+  });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(240);
+  await page.getByRole('link', { name: 'История ухода' }).tap();
+  await expect(drawer(page)).toBeInViewport({ ratio: 1 });
+  const client = await page.context().newCDPSession(page);
+  await client.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: 80, y: 410 }],
+  });
+  for (let i = 1; i <= 10; i++) {
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: 80 + i * 24, y: 410 }],
+    });
+  }
+  await client.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [],
+  });
+  await expect(page).toHaveURL(/\/plots\/dacha$/);
+  await expect(category).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(240);
+});
+
+test('returns focus to the history action on Escape and supports browser back', async ({
+  page,
+}) => {
+  await page.goto('/plots/dacha');
+  const action = page.getByRole('link', { name: 'История ухода' });
+  await action.press('Enter');
+  await expect(
+    drawer(page).getByRole('heading', { name: 'История ухода' }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/plots\/dacha$/);
+  await expect(action).toBeFocused();
+  await action.press('Enter');
+  await expect(drawer(page)).toBeInViewport({ ratio: 1 });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/plots\/dacha$/);
+  await expect(drawer(page)).toHaveCount(0);
 });

@@ -21,7 +21,7 @@ import type {
 import ru from '~/i18n/locales/ru.json';
 import CareEventDialog from '~/modules/care-history/components/CareEventDialog.vue';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
-import CareHistory from '~/modules/care-history/components/CareHistory.vue';
+import CareHistoryCard from '~/modules/care-history/components/CareHistoryCard.vue';
 
 const repositoryRef = vi.hoisted(() => ({
   current: null as GardenRepository | null,
@@ -40,8 +40,10 @@ afterEach(() => {
 });
 async function mountHistory(repository: GardenRepository, plotId = 'dacha') {
   repositoryRef.current = repository;
-  const wrapper = mount(CareHistory, {
-    props: { plotId },
+  const plot = await repository.getPlot(plotId);
+  if (!plot) throw new Error('Missing test plot');
+  const wrapper = mount(CareHistoryCard, {
+    props: { plot },
     attachTo: document.body,
     global: {
       plugins: [
@@ -71,12 +73,9 @@ describe('Care history', () => {
     expect(rows[1]).toContain('Скор · 2 мл на 10 л воды');
     expect(rows[2]).toContain('Ручная запись');
   });
-  it('distinguishes empty history from an unknown plot', async () => {
+  it('shows empty history for a plot without events', async () => {
     const wrapper = await mountHistory(new MockGardenRepository(), 'home');
     expect(wrapper.text()).toContain('Здесь пока нет работ');
-    await wrapper.setProps({ plotId: 'missing' });
-    expect(wrapper.text()).toContain('Участок не найден');
-    expect(wrapper.text()).not.toContain('Здесь пока нет работ');
   });
   it('retries a failed first page in context', async () => {
     const repo = new MockGardenRepository();
@@ -142,22 +141,22 @@ describe('History filters', () => {
     await flushPromises();
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(3);
   });
-  it('retains the period alone when the selected plot changes', async () => {
+  it('starts a new history without the previous filters', async () => {
     vi.setSystemTime(new Date('2026-04-25T10:00:00Z'));
     const repo = new MockGardenRepository();
     const read = vi.spyOn(repo, 'getCareEventsPage');
-    const wrapper = await mountHistory(repo);
-    wrapper
+    const previous = await mountHistory(repo);
+    previous
       .getComponent(VSelect)
       .vm.$emit('update:modelValue', 'apple-antonovka');
-    await applyDay(wrapper);
-    await wrapper.setProps({ plotId: 'home' });
-    await flushPromises();
+    await applyDay(previous);
+    previous.unmount();
+    const wrapper = await mountHistory(repo, 'home');
     expect(read).toHaveBeenLastCalledWith(
       'home',
       expect.objectContaining({
         plantId: undefined,
-        period: { start: '2026-04-20', end: '2026-04-20' },
+        period: undefined,
       }),
     );
     expect(wrapper.getComponent(VSelect).props('items')).toHaveLength(1);
@@ -231,9 +230,9 @@ describe('History pagination', () => {
     vi.spyOn(repo, 'getPlantsByPlotCategory').mockReturnValueOnce(
       plants.promise,
     );
-    const wrapper = await mountHistory(repo);
-    await wrapper.setProps({ plotId: 'home' });
-    await flushPromises();
+    const previous = await mountHistory(repo);
+    previous.unmount();
+    const wrapper = await mountHistory(repo, 'home');
     expect(read.mock.lastCall?.[0]).toBe('home');
     expect(read.mock.lastCall?.[1]?.pageToken).toBeUndefined();
     plants.resolve(await repo.getPlantsByPlotCategory('dacha', 'fruit-berry'));

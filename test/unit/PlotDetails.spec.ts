@@ -213,24 +213,31 @@ describe('PlotDetails', () => {
     );
     expect(wrapper.find('a[href="/plots/dacha/edit"]').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('Удалить');
-    expect(wrapper.get('a[href="/plots/dacha/history"]').text()).toBe(
-      'История ухода',
-    );
   });
 });
 
 describe('PlotDetails add plant', () => {
   it.each(['dacha', 'home'])(
-    'places care history directly above plant creation on %s',
+    'opens history from the header and keeps plant creation below the content on %s',
     async (plotId) => {
       const wrapper = await mountDetails(new MockGardenRepository(), plotId);
       await flushPromises();
 
-      const history = wrapper.get(`a[href="/plots/${plotId}/history"]`);
+      const history = wrapper.get('header a[aria-label="История ухода"]');
       const add = wrapper.get(`a[href="/plots/${plotId}/plants/new"]`);
-      expect(history.text()).toBe('История ухода');
+      expect(history.text()).toBe('');
+      expect(history.attributes('aria-haspopup')).toBe('dialog');
+      expect(history.attributes('href')).toBe(`/plots/${plotId}/history`);
+      expect(wrapper.findAll('a[aria-label="История ухода"]')).toHaveLength(1);
+      expect(
+        history.element.nextElementSibling?.getAttribute('aria-label'),
+      ).toBe('Редактирование участка');
       expect(add.text()).toContain('Добавить растение');
-      expect(history.element.nextElementSibling).toBe(add.element);
+      await history.trigger('click');
+      await flushPromises();
+      expect(wrapper.vm.$router.currentRoute.value.path).toBe(
+        `/plots/${plotId}/history`,
+      );
     },
   );
 

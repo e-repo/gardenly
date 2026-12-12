@@ -110,6 +110,16 @@ async function onLoadMore(
       </template>
       <template #trailing>
         <v-btn
+          icon="mdi-history"
+          :to="`/plots/${encodeURIComponent(store.plot.id)}/history`"
+          variant="text"
+          color="blue-grey-darken-2"
+          :min-width="44"
+          :min-height="44"
+          :aria-label="$t('pages.history.title')"
+          aria-haspopup="dialog"
+        />
+        <v-btn
           icon="mdi-pencil-outline"
           :to="`/plots/${store.plot.id}/edit`"
           variant="text"
@@ -195,18 +205,6 @@ async function onLoadMore(
 
     <v-btn
       block
-      class="mt-4 text-none history-link"
-      variant="outlined"
-      color="primary"
-      prepend-icon="mdi-history"
-      :min-height="44"
-      :to="`/plots/${encodeURIComponent(store.plot.id)}/history`"
-    >
-      {{ $t('pages.history.title') }}
-    </v-btn>
-
-    <v-btn
-      block
       color="primary"
       :to="`/plots/${store.plot.id}/plants/new`"
       prepend-icon="mdi-plus"
@@ -218,7 +216,6 @@ async function onLoadMore(
 </template>
 
 <style scoped>
-.history-link,
 .plot-categories :deep(.v-expansion-panel) {
   border-color: rgb(var(--v-theme-teal-lighten-3));
 }

@@ -1,48 +1,111 @@
 <script setup lang="ts">
-import type { CarePeriod, Plot } from '~/domain/garden';
-import PlotSelector from '~/shared/components/PlotSelector.vue';
+import { useDisplay } from 'vuetify';
+import { Touch as vTouch } from 'vuetify/directives';
+import type { Plot } from '~/domain/garden';
 import CareHistoryCard from './CareHistoryCard.vue';
 
-const props = defineProps<{ plotId: string }>();
-const emit = defineEmits<{ selectPlot: [id: string] }>();
-const repository = useGardenRepository();
-const period = shallowRef<CarePeriod>();
-const plots = shallowRef<Plot[]>();
-const failed = shallowRef(false);
-const selected = computed(() =>
-  plots.value?.find((plot) => plot.id === props.plotId),
+const props = defineProps<{ plot: Plot; open: boolean }>();
+const emit = defineEmits<{ close: [] }>();
+const { width } = useDisplay();
+const drawerWidth = computed(() =>
+  Math.min(720, Math.round(width.value * 0.95)),
+);
+const heading = useId();
+const title = useTemplateRef<HTMLHeadingElement>('title');
+const swipe = {
+  right({ offsetX }: { offsetX: number }) {
+    if (offsetX >= 60) emit('close');
+  },
+};
+let previousFocus: HTMLElement | null = null;
+
+watch(
+  () => props.open,
+  async (open) => {
+    if (open) {
+      previousFocus =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      await nextTick();
+      title.value?.focus({ preventScroll: true });
+    } else {
+      previousFocus?.focus({ preventScroll: true });
+    }
+  },
+  { immediate: true },
 );
 
-async function loadPlots() {
-  failed.value = false;
-  try {
-    plots.value = await repository.getPlots();
-  } catch {
-    failed.value = true;
-  }
+function onEscape(event: KeyboardEvent) {
+  if (!event.defaultPrevented) emit('close');
 }
-onMounted(loadPlots);
 </script>
 
 <template>
-  <div v-if="failed">
-    <p role="alert">{{ $t('pages.tasks.plotLoadError') }}</p>
-    <v-btn color="primary" variant="text" @click="loadPlots">{{
-      $t('pages.tasks.retry')
-    }}</v-btn>
+  <div class="history-overlay">
+    <v-navigation-drawer
+      :model-value="open"
+      :width="drawerWidth"
+      :order="-1"
+      location="right"
+      temporary
+      touchless
+      disable-route-watcher
+      retain-focus
+      tag="aside"
+      role="dialog"
+      :aria-modal="open"
+      :aria-hidden="!open"
+      :aria-labelledby="heading"
+      color="background"
+      class="history-drawer"
+      @keydown.esc="onEscape"
+      @update:model-value="!$event && emit('close')"
+    >
+      <template #prepend>
+        <div
+          v-touch="swipe"
+          class="history-heading d-flex align-center justify-space-between ps-4 pe-2 py-1"
+        >
+          <h2 :id="heading" ref="title" tabindex="-1" class="text-h6">
+            {{ $t('pages.history.title') }}
+          </h2>
+          <v-btn
+            icon="mdi-close"
+            variant="text"
+            color="blue-grey-darken-2"
+            :aria-label="$t('pages.history.close')"
+            @click="emit('close')"
+          />
+        </div>
+      </template>
+      <v-fade-transition>
+        <div v-if="open" v-touch="swipe" class="history-body pa-3">
+          <CareHistoryCard :plot="plot" />
+        </div>
+      </v-fade-transition>
+    </v-navigation-drawer>
   </div>
-  <p v-else-if="!plots" role="status">{{ $t('pages.tasks.loadingPlots') }}</p>
-  <template v-else-if="selected">
-    <PlotSelector
-      :plots="plots"
-      :selected="selected"
-      @select="emit('selectPlot', $event)"
-    />
-    <CareHistoryCard
-      :key="selected.id"
-      v-model:period="period"
-      :plot="selected"
-    />
-  </template>
-  <p v-else role="alert">{{ $t('pages.plotDetails.notFound') }}</p>
 </template>
+
+<style scoped>
+:global(html:has(.history-drawer[aria-modal='true'])) {
+  overflow-y: hidden;
+}
+.history-overlay :deep(.v-navigation-drawer__scrim) {
+  position: fixed;
+}
+.history-drawer {
+  border-color: rgb(var(--v-theme-teal-lighten-3));
+  touch-action: pan-y pinch-zoom;
+}
+.history-heading {
+  border-bottom: thin solid rgb(var(--v-theme-teal-lighten-3));
+}
+.history-heading h2 {
+  overflow-wrap: anywhere;
+}
+.history-body {
+  min-block-size: 100%;
+}
+</style>
