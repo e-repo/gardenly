@@ -91,6 +91,42 @@ test('shows a completed task and reorders an edited manual treatment at 320 px',
   ).toBeLessThanOrEqual(320);
 });
 
+test('distinguishes two similar plants when recording and filtering work at 320 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/plots/dacha/history');
+  const history = drawer(page);
+  const older = 'Вишня Шоколадница · у калитки · 2019 г. · 1 шт.';
+  const newer = 'Вишня Шоколадница · у калитки · 2020 г. · 1 шт.';
+  await history.getByRole('button', { name: 'Записать работу' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Записать работу' });
+  await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
+  await page.getByRole('option', { name: 'Полив' }).click();
+  await dialog.getByRole('combobox', { name: /Посадка/ }).press('Enter');
+  for (const name of [older, newer]) {
+    const option = page.getByRole('option', { name });
+    await option.scrollIntoViewIfNeeded();
+    const text = option.getByText(name, { exact: true });
+    expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  }
+  await page.getByRole('option', { name: newer }).click();
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(history.getByRole('listitem').first()).toContainText(newer);
+  const filter = history.getByRole('combobox', { name: /Посадка/ });
+  await filter.press('Enter');
+  await page.getByRole('option', { name: older }).click();
+  await expect(
+    history.getByText('По выбранным фильтрам работ нет.'),
+  ).toBeVisible();
+  await filter.press('Enter');
+  await page.getByRole('option', { name: newer }).click();
+  await expect(history.getByRole('listitem')).toHaveCount(1);
+  await expect(history.getByRole('listitem')).toContainText(newer);
+});
+
 test('paginates a calendar range inside the drawer and keeps the heading fixed', async ({
   page,
 }) => {

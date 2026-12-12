@@ -2,6 +2,7 @@
 import type { CareRecord, CarePeriod, Plot } from '~/domain/garden';
 import { loadPlantOptions } from '../plant-options';
 import { useCareRecords } from '../use-care-records';
+import CarePlantSelect from './CarePlantSelect.vue';
 import CareRecordDialog from './CareRecordDialog.vue';
 import CarePeriodField from './CarePeriodField.vue';
 import CareTimeline from './CareTimeline.vue';
@@ -14,10 +15,6 @@ const plantId = shallowRef<string | null>(null);
 const plants = shallowRef<Map<string, string>>();
 const dialog = shallowRef<{ record?: CareRecord }>();
 const plantError = shallowRef(false);
-const options = computed(() => [
-  { title: t('pages.history.allPlants'), value: null },
-  ...Array.from(plants.value ?? [], ([value, title]) => ({ value, title })),
-]);
 const { page, failed, reload, loadMore } = useCareRecords(
   repository,
   props.plot.id,
@@ -27,7 +24,7 @@ const { page, failed, reload, loadMore } = useCareRecords(
 async function loadPlants() {
   plantError.value = false;
   try {
-    plants.value = await loadPlantOptions(repository, props.plot.id);
+    plants.value = await loadPlantOptions(repository, props.plot.id, t);
   } catch {
     plantError.value = true;
   }
@@ -58,10 +55,10 @@ onMounted(loadPlants);
   >
     <v-card-text>
       <div v-if="plants" class="history-filters mb-5">
-        <v-select
+        <CarePlantSelect
           v-model="plantId"
-          :items="options"
-          :label="$t('pages.history.plant')"
+          :plants="plants"
+          :empty-label="$t('pages.history.allPlants')"
           variant="outlined"
           density="comfortable"
           hide-details

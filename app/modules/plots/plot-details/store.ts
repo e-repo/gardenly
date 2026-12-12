@@ -75,6 +75,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
     Partial<Record<CultureCategory, CategoryPlantsState>>
   >({});
   const loadedPlotId = ref<string | null>(null);
+  let latestDetailsRequest = 0;
   const isCreating = ref(false);
   const isUpdating = shallowRef(false);
   const hasUpdateError = shallowRef(false);
@@ -91,6 +92,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
 
   async function loadPlotDetails(plotId: string): Promise<void> {
     const repository = useGardenRepository();
+    const requestId = ++latestDetailsRequest;
     isLoading.value = true;
     hasLoadError.value = false;
 
@@ -101,6 +103,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
         repository.getCultures(),
         repository.getCurrentWeather(plotId),
       ]);
+      if (requestId !== latestDetailsRequest) return;
 
       plot.value = loadedPlot;
       categorySummaries.value = summaries;
@@ -111,6 +114,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
       categoryPlants.value = {};
       loadedPlotId.value = plotId;
     } catch (error) {
+      if (requestId !== latestDetailsRequest) return;
       console.error('Не удалось загрузить детали участка', error);
       plot.value = null;
       categorySummaries.value = [];
@@ -120,7 +124,7 @@ export const usePlotDetailsStore = defineStore('plot-details', () => {
       loadedPlotId.value = null;
       hasLoadError.value = true;
     } finally {
-      isLoading.value = false;
+      if (requestId === latestDetailsRequest) isLoading.value = false;
     }
   }
 

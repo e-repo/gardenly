@@ -9,6 +9,7 @@ import {
 } from '~/domain/garden';
 import CalendarDateField from '~/shared/components/CalendarDateField.vue';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
+import CarePlantSelect from './CarePlantSelect.vue';
 
 const props = defineProps<{
   plot: Plot;
@@ -38,19 +39,6 @@ const types = computed(() =>
     title: t(`pages.history.types.${value}`),
   })),
 );
-const plants = computed(() => {
-  const items = Array.from(props.plants, ([value, title]) => ({
-    value,
-    title,
-  }));
-  if (original?.plantId && !props.plants.has(original.plantId)) {
-    items.push({
-      value: original.plantId,
-      title: t('pages.history.unavailable'),
-    });
-  }
-  return [{ value: null, title: t('pages.history.noPlant') }, ...items];
-});
 const missingTreatment = computed(
   () => !product.value.trim() || !dosage.value.trim(),
 );
@@ -125,10 +113,11 @@ async function save() {
               submittedAt && !type ? $t('pages.history.typeRequired') : ''
             "
           />
-          <v-select
+          <CarePlantSelect
             v-model="plantId"
-            :items="plants"
-            :label="$t('pages.history.plant')"
+            :plants="props.plants"
+            :empty-label="$t('pages.history.noPlant')"
+            :original-plant-id="original?.plantId"
           />
           <p class="mb-2">{{ $t('pages.tasks.treatment.localDateTime') }}</p>
           <CalendarDateField

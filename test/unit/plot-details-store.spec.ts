@@ -3,7 +3,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toRaw } from 'vue';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
-import type { GardenRepository, Plant, PlantsPage } from '~/domain/garden';
+import type {
+  GardenRepository,
+  Plant,
+  PlantsPage,
+  Plot,
+} from '~/domain/garden';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
@@ -28,6 +33,47 @@ beforeEach(() => {
 });
 
 describe('plot details store', () => {
+  it('ignores a late success after switching plots', async () => {
+    const repository = new MockGardenRepository();
+    useRepository(repository);
+    const plot = await repository.getPlot('dacha');
+    const previous = Promise.withResolvers<Plot | null>();
+    vi.spyOn(repository, 'getPlot').mockReturnValueOnce(previous.promise);
+    const store = usePlotDetailsStore();
+    const pending = store.loadPlotDetails('dacha');
+    await store.loadPlotDetails('home');
+    previous.resolve(plot);
+    await pending;
+
+    expect(store.plot?.id).toBe('home');
+    expect(store.categorySummaries).toEqual([]);
+    expect(store.isLoading).toBe(false);
+    expect(store.hasLoadError).toBe(false);
+  });
+
+  it('ignores an obsolete failure while the latest request is pending', async () => {
+    const repository = new MockGardenRepository();
+    useRepository(repository);
+    const plot = await repository.getPlot('home');
+    const previous = Promise.withResolvers<Plot | null>();
+    const current = Promise.withResolvers<Plot | null>();
+    vi.spyOn(repository, 'getPlot')
+      .mockReturnValueOnce(previous.promise)
+      .mockReturnValueOnce(current.promise);
+    const store = usePlotDetailsStore();
+    const first = store.loadPlotDetails('home');
+    const second = store.loadPlotDetails('home');
+    previous.reject(new Error('Late failure'));
+    await first;
+    expect(store.isLoading).toBe(true);
+    expect(store.hasLoadError).toBe(false);
+    current.resolve(plot);
+    await second;
+    expect(store.plot?.id).toBe('home');
+    expect(store.isLoading).toBe(false);
+    expect(store.hasLoadError).toBe(false);
+  });
+
   it('loads plot, category summaries, cultures and weather', async () => {
     useRepository(new MockGardenRepository());
     const store = usePlotDetailsStore();

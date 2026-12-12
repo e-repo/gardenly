@@ -125,6 +125,65 @@ async function applyDay(wrapper: Awaited<ReturnType<typeof mountHistory>>) {
 }
 
 describe('History filters', () => {
+  it('distinguishes matching plant labels across pages in the filter, timeline and editor', async () => {
+    const repo = new MockGardenRepository();
+    await repo.createCareRecord('dacha', {
+      type: 'watering',
+      plantId: 'apple-spartak-2',
+      performedDate: '2025-03-01',
+    });
+    const wrapper = await mountHistory(repo);
+    const filter = wrapper.getComponent(VSelect);
+    const options = [
+      {
+        value: 'apple-spartak',
+        title: 'Яблоня Спартак · центр сада · 2020 г. · 2 шт.',
+      },
+      {
+        value: 'apple-spartak-2',
+        title: 'Яблоня Спартак · центр сада · 2017 г. · 1 шт.',
+      },
+    ];
+    expect(filter.props('items')).toEqual(expect.arrayContaining(options));
+    filter.vm.$emit('update:modelValue', 'apple-spartak-2');
+    await flushPromises();
+    expect(wrapper.get('[role="listitem"]').text()).toContain(
+      options[1]?.title,
+    );
+    await openForm(wrapper, 'Редактировать');
+    const editor = wrapper.getComponent(CareRecordDialog);
+    const plant = editor
+      .findAllComponents(VSelect)
+      .find((field) => field.props('modelValue') === 'apple-spartak-2');
+    expect(plant?.props('items')).toEqual(expect.arrayContaining(options));
+  });
+
+  it('distinguishes identical plants without a planting year', async () => {
+    const repo = new MockGardenRepository();
+    const plant = await repo.getPlant('apple-spartak');
+    if (!plant) throw new Error('Missing plant');
+    vi.spyOn(repo, 'getPlantsByPlotCategory').mockImplementation(
+      (_, category) =>
+        Promise.resolve({
+          plants:
+            category === 'fruit-berry'
+              ? ['first', 'second'].map((id) => ({
+                  ...plant,
+                  id,
+                  plantedYear: undefined,
+                }))
+              : [],
+        }),
+    );
+    const wrapper = await mountHistory(repo);
+    expect(wrapper.getComponent(VSelect).props('items')).toEqual(
+      expect.arrayContaining([
+        { value: 'first', title: 'Яблоня Спартак · центр сада · 2 шт. · №1' },
+        { value: 'second', title: 'Яблоня Спартак · центр сада · 2 шт. · №2' },
+      ]),
+    );
+  });
+
   it('combines a plant from a later page with a single day and clears the period independently', async () => {
     vi.setSystemTime(new Date('2026-04-25T10:00:00Z'));
     const repo = new MockGardenRepository();
