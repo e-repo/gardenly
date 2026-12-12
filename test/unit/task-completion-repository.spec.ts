@@ -51,7 +51,7 @@ describe('Task details and completion repository', () => {
     const { tasks } = await getPage();
     expect(tasks[0]).toMatchObject({
       id: treatmentId,
-      target: 'Яблоня Антоновка',
+      target: 'Яблоня Антоновка · у забора',
     });
 
     await repository.updatePlant(plantId, {
@@ -71,6 +71,35 @@ describe('Task details and completion repository', () => {
     expect((await repository.getTask(treatmentId))?.target).toBeUndefined();
   });
 
+  it('distinguishes a task plant from plants without tasks in the same spot', async () => {
+    const repository = createRepository();
+    const sameSpot = {
+      variety: 'Антоновка',
+      locationNote: 'у забора',
+      quantity: 1,
+    };
+    const readLabels = async () => {
+      const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05', {
+        pageSize: 1,
+      });
+      const details = await repository.getTask(normalTaskId);
+      return [tasks[0]?.target, details?.target];
+    };
+    await repository.updatePlant('apple-antonovka-2', {
+      ...sameSpot,
+      plantedYear: 2016,
+    });
+    const label = 'Яблоня Антоновка · у забора · 2018 г. · 1 шт.';
+    expect(await readLabels()).toEqual([label, label]);
+
+    await repository.updatePlant('apple-antonovka-2', {
+      ...sameSpot,
+      plantedYear: 2018,
+    });
+    const numbered = label + ' · №1';
+    expect(await readLabels()).toEqual([numbered, numbered]);
+  });
+
   it('saves one record and returns the same completed status from both reads', async () => {
     const repository = createRepository();
     const original = await repository.getCareRecords('dacha');
@@ -88,7 +117,7 @@ describe('Task details and completion repository', () => {
     const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05');
     expect(tasks.find(({ id }) => id === normalTaskId)).toEqual({
       ...first.task,
-      target: 'Яблоня Антоновка',
+      target: 'Яблоня Антоновка · у забора',
     });
     expect((await repository.getTask(normalTaskId))?.task).toEqual(first.task);
     expect(await repository.getCareRecords('dacha')).toEqual(

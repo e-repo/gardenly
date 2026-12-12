@@ -35,7 +35,7 @@ test('shows a completed task and reorders an edited manual treatment at 320 px',
   await page.getByRole('link', { name: 'Мой сад' }).click();
   await openHistory(page);
   const rows = drawer(page).getByRole('listitem');
-  await expect(rows.first()).toContainText('Яблоня Антоновка');
+  await expect(rows.first()).toContainText('Яблоня Антоновка · у забора');
   await expect(rows.first()).toContainText('13:00');
   await expect(rows.first()).not.toContainText('Моя задача');
   await expect(rows.first().getByRole('button')).toHaveCount(0);

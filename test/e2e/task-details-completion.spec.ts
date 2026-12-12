@@ -25,7 +25,10 @@ test('opens task details from the timeline and undoes completion above the navig
     page.getByText('Проверьте освещённость', { exact: false }),
   ).toBeVisible();
   const actions = page.getByRole('group', { name: 'Действия экрана' });
-  await expect(actions).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  const background = await page
+    .getByRole('main')
+    .evaluate((main) => getComputedStyle(main).backgroundColor);
+  await expect(actions).toHaveCSS('background-color', background);
   await expect(actions.getByRole('heading')).toHaveCount(0);
   const back = actions.getByRole('link', { name: 'К списку задач' });
   await expect(back).toHaveText('');
@@ -73,7 +76,7 @@ test('cancels and records a treatment from the task details at 390 px', async ({
   const title = 'Обработка яблони';
   const row = page.getByRole('listitem').filter({ hasText: title });
   const work = row.getByText(title, { exact: true });
-  const plant = row.getByText('Яблоня Антоновка', { exact: true });
+  const plant = row.getByText('Яблоня Антоновка · у забора', { exact: true });
   await expect(plant).toBeVisible();
   const workBounds = await work.boundingBox();
   const plantBounds = await plant.boundingBox();
@@ -98,7 +101,7 @@ test('cancels and records a treatment from the task details at 390 px', async ({
     page.getByRole('heading', { name: title, exact: true, level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByText('Дача · Яблоня Антоновка', { exact: true }),
+    page.getByText('Дача · Яблоня Антоновка · у забора', { exact: true }),
   ).toBeVisible();
   const back = page.getByRole('link', { name: 'К списку задач' });
   const backBounds = await back.boundingBox();

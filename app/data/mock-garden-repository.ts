@@ -1,3 +1,6 @@
+import { createI18n } from 'vue-i18n';
+import ru from '~/i18n/locales/ru.json';
+import { buildPlantLabels } from '~/domain/plant-labels';
 import type {
   AdministrativeArea,
   CareRecord,
@@ -9,6 +12,7 @@ import type {
   CultureCategory,
   GardenRepository,
   ManualCareInput,
+  MonthlyTask,
   MonthlyTasksPage,
   MonthlyTasksPageRequest,
   NewPlantInput,
@@ -45,6 +49,11 @@ import profileData from './mock/profile.json';
 import { taskInstructions } from './mock/task-instructions';
 import weatherData from './mock/weather.json';
 
+const { t } = createI18n({
+  legacy: false,
+  locale: 'ru',
+  messages: { ru },
+}).global;
 const cultures = culturesData as Culture[];
 const profile: UserProfile = profileData;
 const weatherByPlot = weatherData as {
@@ -639,16 +648,24 @@ export class MockGardenRepository implements GardenRepository {
         completed: monthlyTasks.filter(({ status }) => status === 'completed')
           .length,
       },
-      tasks: structuredClone(tasks.slice(0, pageSize)).map((task) => {
-        const target = this.taskTarget(task.plantId);
-        return target ? { ...task, target } : task;
-      }),
+      tasks: this.tasksWithPlantLabels(plotId, tasks.slice(0, pageSize)),
     };
     const last = tasks[pageSize - 1];
     if (tasks.length > pageSize && last) {
       result.nextPageToken = this.pageTokenForTask(last);
     }
     return Promise.resolve(result);
+  }
+
+  private tasksWithPlantLabels(plotId: string, tasks: Task[]): MonthlyTask[] {
+    const page = structuredClone(tasks);
+    if (!page.some((task) => task.plantId)) return page;
+
+    const labels = this.plantLabels(plotId);
+    return page.map((task) => {
+      const target = task.plantId && labels.get(task.plantId);
+      return target ? { ...task, target } : task;
+    });
   }
 
   private pageTokenForTask(task: Task): string {
@@ -696,21 +713,17 @@ export class MockGardenRepository implements GardenRepository {
     return Promise.resolve({
       task: structuredClone(task),
       instruction: taskInstructions.get(id),
-      target: this.taskTarget(task.plantId),
+      target: task.plantId
+        ? this.plantLabels(task.plotId).get(task.plantId)
+        : undefined,
     });
   }
 
-  private taskTarget(plantId?: string): string | undefined {
-    if (!plantId) return undefined;
-
-    const plant = this.plants.find((candidate) => candidate.id === plantId);
-    if (!plant) return undefined;
-
-    return (
-      plant.customName ??
-      [cultureNameById.get(plant.cultureId), plant.variety]
-        .filter(Boolean)
-        .join(' ')
+  private plantLabels(plotId: string): Map<string, string> {
+    return buildPlantLabels(
+      this.plants.filter((plant) => plant.plotId === plotId),
+      cultureNameById,
+      t,
     );
   }
 

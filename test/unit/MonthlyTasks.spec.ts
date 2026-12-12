@@ -440,7 +440,7 @@ describe('Monthly tasks', () => {
     );
     expect(link.findAll('span.d-block').map((part) => part.text())).toEqual([
       'Осмотреть яблони',
-      'Яблоня Антоновка',
+      'Яблоня Антоновка · у забора',
     ]);
     await wrapper.vm.$router.push(link.element.pathname);
     await flushPromises();
@@ -451,7 +451,7 @@ describe('Monthly tasks', () => {
     const header = details.get('header');
     expect(details.findAll('h1')).toHaveLength(1);
     expect(header.get('h1').text()).toBe('Осмотреть яблони');
-    expect(header.get('p').text()).toBe('Дача · Яблоня Антоновка');
+    expect(header.get('p').text()).toBe('Дача · Яблоня Антоновка · у забора');
     expect(header.findAll('a, button')).toHaveLength(1);
     expect(details.get('section').attributes('aria-labelledby')).toBe(
       header.get('h1').attributes('id'),

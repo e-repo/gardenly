@@ -21,6 +21,10 @@
       "saveCareRecord": "Не удалось сохранить работу. Попробуйте ещё раз."
     }
   },
+  "plantLabel": {
+    "year": "{n} г.",
+    "number": "№{n}"
+  },
   "pages": {
     "garden": {
       "title": "Мой сад",
@@ -239,8 +243,6 @@
         "other": "Другая работа"
       },
       "plant": "Посадка",
-      "plantYear": "{n} г.",
-      "plantNumber": "№{n}",
       "allPlants": "Все работы",
       "period": "Период",
       "allDates": "За всё время",
