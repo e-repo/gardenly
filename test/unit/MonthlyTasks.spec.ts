@@ -503,6 +503,46 @@ describe('Monthly tasks', () => {
     expect(wrapper.text()).not.toContain('Осмотреть места для будущих посадок');
   });
 
+  it('lists every plot as a button and emits the chosen plot ID', async () => {
+    const repository = new MockGardenRepository(now);
+    const home = await repository.getPlot('home');
+    if (!home) throw new Error('Missing test plot');
+    const extraPlots = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        repository.createPlot({
+          name: 'Garden plot ' + String(index + 1),
+          location: home.location,
+        }),
+      ),
+    );
+    const lastPlot = extraPlots.at(-1);
+    if (!lastPlot) throw new Error('Missing test plot');
+    const wrapper = await mountTasks(repository, 'home');
+    const selector = wrapper.get('[role="group"][aria-label="Участок"]');
+    const buttons = selector.findAll('button[aria-pressed]');
+    const lastButton = buttons.at(-1);
+    if (!lastButton) throw new Error('Missing plot button');
+    const monthlyTasks = wrapper.getComponent(MonthlyTasks);
+
+    expect(buttons.map((button) => button.text())).toEqual([
+      'Дача',
+      'Дом',
+      ...extraPlots.map(({ name }) => name),
+    ]);
+    expect(selector.findAll('button[aria-pressed="true"]')).toHaveLength(1);
+    const homeButton = selector.get('button[aria-pressed="true"]');
+    expect(homeButton.text()).toBe('Дом');
+    await homeButton.trigger('click');
+    expect(monthlyTasks.emitted('selectPlot')).toBeUndefined();
+
+    await lastButton.trigger('click');
+    expect(monthlyTasks.emitted('selectPlot')).toEqual([[lastPlot.id]]);
+    await wrapper.setProps({ requestedPlotId: lastPlot.id });
+    expect(homeButton.attributes('aria-pressed')).toBe('false');
+    expect(selector.findAll('button[aria-pressed="true"]')).toHaveLength(1);
+    expect(lastButton.attributes('aria-pressed')).toBe('true');
+  });
+
   it('uses the selected plot local month when another plot has crossed midnight', async () => {
     const repository = new MockGardenRepository(now);
     const dacha = await repository.getPlot('dacha');

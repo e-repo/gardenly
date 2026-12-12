@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { GardenRepository } from '../../app/domain/garden';
 
 interface NuxtRoot extends Element {
@@ -6,6 +6,31 @@ interface NuxtRoot extends Element {
 }
 
 const now = new Date('2026-04-30T21:00:00Z');
+
+async function openTasksWithMorePlots(page: Page) {
+  await page.goto('/garden');
+  await expect(page.getByText('Дача', { exact: true })).toBeVisible();
+
+  const plots = await page.evaluate(async () => {
+    const repository =
+      document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
+        .$gardenRepository;
+    const home = await repository?.getPlot('home');
+    if (!repository || !home) throw new Error('Test plot unavailable');
+    return Promise.all(
+      Array.from({ length: 16 }, (_, index) =>
+        repository.createPlot({
+          name: 'Новый участок ' + String(index + 1),
+          location: home.location,
+        }),
+      ),
+    );
+  });
+
+  await page.getByRole('link', { name: 'Задачи', exact: true }).click();
+  await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
+  return plots;
+}
 
 test('opens tasks from the navigation and saves a task for the selected plot at 390 px', async ({
   page,
@@ -82,53 +107,117 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   ).toBeLessThanOrEqual(390);
 });
 
-test('uses a compact plot selector for long names at 390 px', async ({
-  page,
-}) => {
-  await page.clock.setFixedTime(now);
-  await page.goto('/garden');
-  await expect(page.getByText('Дача', { exact: true })).toBeVisible();
+test.describe('Scrollable plot selector', () => {
+  test.describe('Desktop', () => {
+    test.use({
+      viewport: { width: 1280, height: 900 },
+      isMobile: false,
+      hasTouch: false,
+    });
 
-  const names = {
-    dacha: 'Дача с очень длинным названием для большого семейного сада',
-    home: 'Домашний участок с длинным названием для городского огорода',
-  };
-  await page.evaluate(async (plotNames) => {
-    const repository =
-      document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
-        .$gardenRepository;
-    if (!repository) throw new Error('Garden repository unavailable');
-    for (const [id, name] of Object.entries(plotNames)) {
-      const plot = await repository.getPlot(id);
-      if (!plot) throw new Error('Test plot unavailable');
-      await repository.updatePlot(id, { name, location: plot.location });
+    test('scrolls the plot buttons with the arrows and selects an offscreen plot', async ({
+      page,
+    }) => {
+      const plots = await openTasksWithMorePlots(page);
+      const plot = plots[3];
+      if (!plot) throw new Error('Missing target plot');
+      const selector = page.getByRole('group', { name: 'Участок' });
+      const back = selector.getByRole('button', {
+        name: 'Прокрутить участки назад',
+      });
+      const forward = selector.getByRole('button', {
+        name: 'Прокрутить участки вперёд',
+      });
+      const dacha = selector.getByRole('button', { name: 'Дача', exact: true });
+      const target = selector.getByRole('button', {
+        name: plot.name,
+        exact: true,
+      });
+
+      await expect(back).toBeDisabled();
+      await expect(target).not.toBeInViewport();
+      await forward.click();
+      await expect(target).toBeInViewport({ ratio: 1 });
+      await back.click();
+      await expect(dacha).toBeInViewport({ ratio: 1 });
+      await forward.click();
+      await expect(target).toBeInViewport({ ratio: 1 });
+
+      await target.click();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get('plotId') === plot.id,
+      );
+      await expect(target).toHaveAttribute('aria-pressed', 'true');
+      await expect(dacha).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+
+  test('swipes the plot buttons at 390 px and keeps the selected plot highlighted', async ({
+    page,
+  }) => {
+    const plots = await openTasksWithMorePlots(page);
+    const plot = plots[2];
+    if (!plot) throw new Error('Missing target plot');
+    const selector = page.getByRole('group', { name: 'Участок' });
+    const dacha = selector.getByRole('button', { name: 'Дача', exact: true });
+    const home = selector.getByRole('button', { name: 'Дом', exact: true });
+    const target = selector.getByRole('button', {
+      name: plot.name,
+      exact: true,
+    });
+    await expect(selector.getByRole('button')).toHaveCount(plots.length + 2);
+    await expect(target).not.toBeInViewport();
+    await expect(dacha).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+    await expect(home).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(dacha).toHaveCSS('border-radius', '4px');
+    await expect(home).toHaveCSS('border-radius', '4px');
+    const dachaBox = await dacha.boundingBox();
+    const homeBox = await home.boundingBox();
+    const stripBox = await selector.boundingBox();
+    if (!dachaBox || !homeBox || !stripBox) {
+      throw new Error('Plot buttons must be displayed');
     }
-  }, names);
+    expect(homeBox.x).toBeGreaterThan(dachaBox.x + dachaBox.width);
+    expect(
+      await dacha.evaluate((button) => {
+        let ancestor = button.parentElement;
+        while (ancestor && getComputedStyle(ancestor).overflowX !== 'auto') {
+          ancestor = ancestor.parentElement;
+        }
+        return ancestor && getComputedStyle(ancestor).scrollbarWidth;
+      }),
+    ).toBe('none');
 
-  await page.getByRole('link', { name: 'Задачи', exact: true }).click();
-  const select = page.getByRole('combobox', { name: 'Участок' });
-  await expect(select).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: names.dacha, exact: true }),
-  ).toHaveCount(0);
-  await page
-    .getByText(names.dacha, { exact: true })
-    .filter({ visible: true })
-    .click();
-  await expect(select).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('option', { name: names.home, exact: true }).click();
-  await expect(page).toHaveURL(/\/tasks\?plotId=home$/);
-  await expect(select).toHaveValue(names.home);
-  await expect(page.getByRole('listbox', { name: 'Участок' })).toBeHidden();
-  await expect(
-    page.getByText(names.home, { exact: true }).filter({ visible: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText('Осмотреть места для будущих посадок'),
-  ).toBeVisible();
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(390);
+    const client = await page.context().newCDPSession(page);
+    const startX = Math.floor(stripBox.x + stripBox.width - 24);
+    const y = Math.floor(stripBox.y + stripBox.height / 2);
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: startX, y }],
+    });
+    for (let step = 1; step <= 12; step += 1) {
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: startX - step * 23, y }],
+      });
+    }
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+
+    await expect(target).toBeInViewport({ ratio: 0.5 });
+    await target.tap();
+    await expect(page).toHaveURL(
+      (url) => url.searchParams.get('plotId') === plot.id,
+    );
+    await expect(target).toHaveAttribute('aria-pressed', 'true');
+    await expect(target).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+    await expect(dacha).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+  });
 });
 
 test('loads the remaining tasks on scroll and retries a failed page at 390 px', async ({
