@@ -29,7 +29,10 @@ function wallTime(formatter: Intl.DateTimeFormat, date: Date): string {
   return `${year.padStart(4, '0')}-${month}-${day}T${hour}:${minute}:${second}`;
 }
 
-export function localTreatmentFields(instant: Date, timeZone: string) {
+export function localTreatmentFields(
+  instant: Date,
+  timeZone: string,
+): { date: string; time: string } {
   const local = wallTime(plotDateTimeFormatter(timeZone), instant);
   return { date: local.slice(0, 10), time: local.slice(11, 16) };
 }

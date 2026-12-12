@@ -3,7 +3,7 @@ import type { GardenRepository, Plant } from '~/domain/garden';
 export async function loadPlantOptions(
   repository: GardenRepository,
   plotId: string,
-) {
+): Promise<Map<string, string>> {
   const [cultures, summaries] = await Promise.all([
     repository.getCultures(),
     repository.getPlantCategorySummaries(plotId),
