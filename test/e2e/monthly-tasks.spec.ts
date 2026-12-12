@@ -77,13 +77,34 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
 
   const dialog = page.getByRole('dialog', { name: 'Добавить задачу' });
   await expect(dialog.getByText('Участок: Дом')).toBeVisible();
-  await expect(dialog.getByLabel('Дата', { exact: true })).toHaveValue(
-    '2026-05-01',
-  );
+  const date = dialog.getByLabel('Дата', { exact: true });
+  const calendar = page.getByRole('dialog', { name: 'Выбор даты' });
+  await expect(date).toHaveValue('01.05.2026');
   await dialog
     .getByLabel('Название', { exact: true })
     .fill('Подготовить опоры');
-  await dialog.getByLabel('Дата', { exact: true }).fill('2026-05-04');
+  await date.press('Enter');
+  await expect(
+    calendar.getByRole('button', { name: / 1 мая 2026/, pressed: true }),
+  ).toHaveCSS('background-color', 'rgb(0, 150, 136)');
+  await expect(
+    calendar.getByRole('button', { name: 'Следующий месяц' }),
+  ).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(calendar).toBeHidden();
+  await expect(date).toBeFocused();
+  await expect(date).toHaveValue('01.05.2026');
+
+  await date.tap();
+  const day = calendar.getByRole('button', { name: / 4 мая 2026/ });
+  await expect(day).toBeInViewport({ ratio: 1 });
+  await expect(
+    calendar.getByRole('button', { name: / 31 мая 2026/ }),
+  ).toBeInViewport({ ratio: 1 });
+  await day.tap();
+  await expect(calendar).toBeHidden();
+  await expect(date).toBeFocused();
+  await expect(date).toHaveValue('04.05.2026');
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
 
   await expect(dialog).toBeHidden();
@@ -265,6 +286,29 @@ test('loads the remaining tasks on scroll and retries a failed page at 390 px', 
 
 test.describe('Monthly plan viewed from another time zone', () => {
   test.use({ timezoneId: 'America/Los_Angeles' });
+
+  test('keeps the plot day selected and both edge columns accessible at 320 px', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.clock.setFixedTime(now);
+    await page.goto('/tasks?plotId=dacha');
+    await page.getByRole('button', { name: 'Добавить задачу' }).tap();
+    const date = page.getByLabel('Дата', { exact: true });
+    await date.tap();
+    const calendar = page.getByRole('dialog', { name: 'Выбор даты' });
+    await expect(
+      calendar.getByRole('button', { name: / 1 мая 2026/, pressed: true }),
+    ).toBeVisible();
+    await expect(
+      calendar.getByRole('button', { name: / 4 мая 2026/ }),
+    ).toBeInViewport({ ratio: 1 });
+    const last = calendar.getByRole('button', { name: / 31 мая 2026/ });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await last.tap();
+    await expect(date).toBeFocused();
+    await expect(date).toHaveValue('31.05.2026');
+  });
 
   test('shows the plot date only when the calendar days differ', async ({
     page,

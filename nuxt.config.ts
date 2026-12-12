@@ -26,7 +26,9 @@ export default defineNuxtConfig({
     },
   },
   i18n: {
-    locales: [{ code: 'ru', language: 'ru-RU', file: 'ru.json' }],
+    locales: [
+      { code: 'ru', language: 'ru-RU', files: ['ru.json', 'vuetify-ru.ts'] },
+    ],
     defaultLocale: 'ru',
     strategy: 'no_prefix',
     restructureDir: 'app/i18n',

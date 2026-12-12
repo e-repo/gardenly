@@ -7,11 +7,12 @@ import {
 } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent } from 'vue';
+import { defineComponent, type ComponentPublicInstance } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
 import { VApp, VInfiniteScroll, VProgressLinear } from 'vuetify/components';
+import { ru as vuetifyRu } from 'vuetify/locale';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type {
   GardenRepository,
@@ -85,7 +86,9 @@ async function mountTasks(
       plugins: [
         router,
         createPinia(),
-        createVuetify(),
+        createVuetify({
+          locale: { locale: 'ru', messages: { ru: vuetifyRu } },
+        }),
         createI18n({ legacy: false, locale: 'ru', messages: { ru } }),
       ],
     },
@@ -101,6 +104,30 @@ async function openTaskForm(wrapper: Awaited<ReturnType<typeof mountTasks>>) {
     .trigger('click');
   await flushPromises();
   return new DOMWrapper(document.body).get('[role="dialog"]');
+}
+
+const dateInput = 'input[aria-haspopup="dialog"]';
+
+function setDateModel(
+  wrapper: Awaited<ReturnType<typeof mountTasks>>,
+  value: string,
+) {
+  wrapper
+    .getComponent<ComponentPublicInstance>({ name: 'CalendarDateField' })
+    .vm.$emit('update:modelValue', value);
+}
+
+async function openCalendar() {
+  const body = new DOMWrapper(document.body);
+  await body.get(dateInput).trigger('click');
+  await flushPromises();
+  return body.get('[role="dialog"][aria-label="Выбор даты"]');
+}
+
+async function selectDay(day: string) {
+  const calendar = await openCalendar();
+  await calendar.get(`button[aria-label*=" ${day}"]`).trigger('click');
+  await flushPromises();
 }
 
 enableAutoUnmount(afterEach);
@@ -170,9 +197,9 @@ describe('Monthly tasks', () => {
     await flushPromises();
     let dialog = body.get('[role="dialog"]');
     expect(dialog.text()).toContain('Дата и время на участке');
-    expect(
-      dialog.get<HTMLInputElement>('input[type="date"]').element.value,
-    ).toBe('2026-05-01');
+    expect(dialog.get<HTMLInputElement>(dateInput).element.value).toBe(
+      '01.05.2026',
+    );
     expect(
       dialog.get<HTMLInputElement>('input[type="time"]').element.value,
     ).toBe('00:00');
@@ -190,9 +217,9 @@ describe('Monthly tasks', () => {
     await action.trigger('click');
     await flushPromises();
     dialog = body.get('[role="dialog"]');
-    const date = dialog.get<HTMLInputElement>('input[type="date"]');
+    const date = dialog.get<HTMLInputElement>(dateInput);
     const time = dialog.get<HTMLInputElement>('input[type="time"]');
-    await date.setValue('');
+    setDateModel(wrapper, '');
     await time.setValue('');
     await dialog.get('form').trigger('submit');
     expect(dialog.text()).toContain('Укажите корректную дату.');
@@ -204,10 +231,20 @@ describe('Monthly tasks', () => {
     );
     expect(save).not.toHaveBeenCalled();
 
-    const [product, dosage] =
-      dialog.findAll<HTMLInputElement>('input[type="text"]');
+    const [product, dosage] = dialog.findAll<HTMLInputElement>(
+      'input[type="text"]:not([readonly])',
+    );
     if (!product || !dosage) throw new Error('Missing treatment fields');
-    await date.setValue('2026-05-01');
+    setDateModel(wrapper, '2026-05-01');
+    const calendar = await openCalendar();
+    expect(calendar.get('button[aria-pressed="true"]').text()).toBe('1');
+    await calendar
+      .get('button[aria-label="Предыдущий месяц"]')
+      .trigger('click');
+    await calendar
+      .get('button[aria-label*=" 30 апреля 2026"]')
+      .trigger('click');
+    await flushPromises();
     await time.setValue('00:45');
     await product.setValue('Препарат');
     await dosage.setValue('Записанная дозировка');
@@ -217,7 +254,7 @@ describe('Monthly tasks', () => {
       'Не удалось отметить задачу выполненной',
     );
     expect(row.text()).not.toContain('Выполнена');
-    expect(date.element.value).toBe('2026-05-01');
+    expect(date.element.value).toBe('30.04.2026');
     expect(time.element.value).toBe('00:45');
     expect(product.element.value).toBe('Препарат');
     expect(dosage.element.value).toBe('Записанная дозировка');
@@ -226,7 +263,7 @@ describe('Monthly tasks', () => {
     await dialog.get('form').trigger('submit');
     await flushPromises();
     expect(save).toHaveBeenLastCalledWith('system-treat-apples', {
-      performedAt: '2026-04-30T21:45:00Z',
+      performedAt: '2026-04-29T21:45:00Z',
       productName: 'Препарат',
       dosage: 'Записанная дозировка',
     });
@@ -629,27 +666,46 @@ describe('Monthly tasks', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   });
 
-  it('defaults to the local day and retains invalid fields for correction', async () => {
+  it('opens on the plot day and limits selection to the plan month', async () => {
+    const wrapper = await mountTasks(new MockGardenRepository(now), 'dacha');
+    const dialog = await openTaskForm(wrapper);
+    const date = dialog.get<HTMLInputElement>(dateInput);
+    expect(date.element.value).toBe('01.05.2026');
+    const calendar = await openCalendar();
+    expect(calendar.get('button[aria-pressed="true"]').text()).toBe('1');
+    expect(
+      calendar.findAll('button[aria-label*=" мая 2026"]:not([disabled])'),
+    ).toHaveLength(31);
+    expect(
+      calendar.get<HTMLButtonElement>('button[aria-label="Предыдущий месяц"]')
+        .element.disabled,
+    ).toBe(true);
+    expect(
+      calendar.get<HTMLButtonElement>('button[aria-label="Следующий месяц"]')
+        .element.disabled,
+    ).toBe(true);
+  });
+
+  it('checks the month and retains invalid fields for correction', async () => {
     const repository = new MockGardenRepository(now);
     const createTask = vi.spyOn(repository, 'createTask');
     const wrapper = await mountTasks(repository, 'dacha');
     const dialog = await openTaskForm(wrapper);
     const title = dialog.get<HTMLInputElement>('input[type="text"]');
-    const date = dialog.get<HTMLInputElement>('input[type="date"]');
+    const date = dialog.get<HTMLInputElement>(dateInput);
 
     expect(dialog.text()).toContain('Участок: Дача');
-    expect(date.element.value).toBe('2026-05-01');
     await title.setValue('   ');
-    await date.setValue('2026-04-30');
+    setDateModel(wrapper, '2026-04-30');
     await dialog.get('form').trigger('submit');
 
     expect(dialog.text()).toContain('Введите название задачи.');
     expect(dialog.text()).toContain('Выберите дату в текущем месячном плане.');
     expect(title.element.value).toBe('   ');
-    expect(date.element.value).toBe('2026-04-30');
+    expect(date.element.value).toBe('30.04.2026');
     expect(createTask).not.toHaveBeenCalled();
 
-    await date.setValue('');
+    setDateModel(wrapper, '');
     await dialog.get('form').trigger('submit');
     expect(dialog.text()).toContain('Укажите корректную дату.');
   });
@@ -663,9 +719,9 @@ describe('Monthly tasks', () => {
     const wrapper = await mountTasks(repository, 'dacha');
     const dialog = await openTaskForm(wrapper);
     const title = dialog.get<HTMLInputElement>('input[type="text"]');
-    const date = dialog.get<HTMLInputElement>('input[type="date"]');
+    const date = dialog.get<HTMLInputElement>(dateInput);
     await title.setValue('  Подготовить садовый инструмент  ');
-    await date.setValue('2026-05-10');
+    await selectDay('10 мая 2026');
 
     await dialog.get('form').trigger('submit');
     await flushPromises();
@@ -674,7 +730,7 @@ describe('Monthly tasks', () => {
       'Не удалось сохранить задачу. Попробуйте ещё раз.',
     );
     expect(title.element.value).toBe('  Подготовить садовый инструмент  ');
-    expect(date.element.value).toBe('2026-05-10');
+    expect(date.element.value).toBe('10.05.2026');
     expect(wrapper.text()).not.toContain('Подготовить садовый инструмент');
     expect(readPlan).toHaveBeenCalledTimes(1);
 
@@ -720,7 +776,7 @@ describe('Monthly tasks', () => {
     const dialog = await openTaskForm(wrapper);
     const title = 'Собрать опавшие листья';
     await dialog.get('input[type="text"]').setValue(title);
-    await dialog.get('input[type="date"]').setValue('2026-05-29');
+    await selectDay('29 мая 2026');
     await dialog.get('form').trigger('submit');
     await flushPromises();
 

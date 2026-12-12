@@ -116,13 +116,35 @@ test('cancels and records a treatment from the task details at 390 px', async ({
 
   await completion.click();
   await expect(dialog.getByText('Дата и время на участке')).toBeVisible();
-  await expect(dialog.getByLabel('Дата', { exact: true })).toHaveValue(
-    '2026-05-01',
-  );
+  const date = dialog.getByLabel('Дата', { exact: true });
+  const calendar = page.getByRole('dialog', { name: 'Выбор даты' });
+  await expect(date).toHaveValue('01.05.2026');
   await expect(dialog.getByLabel('Время', { exact: true })).toHaveValue(
     '00:00',
   );
   await dialog.getByLabel('Время', { exact: true }).fill('00:45');
+  await date.tap();
+  const previous = calendar.getByRole('button', { name: 'Предыдущий месяц' });
+  await expect(previous).toBeInViewport({ ratio: 1 });
+  await previous.tap();
+  await calendar.getByRole('button', { name: / 30 апреля 2026/ }).tap();
+  await expect(calendar).toBeHidden();
+  await expect(date).toBeFocused();
+  await expect(date).toHaveValue('30.04.2026');
+
+  await date.press('Space');
+  await expect(
+    calendar.getByRole('button', { name: / 30 апреля 2026/, pressed: true }),
+  ).toBeVisible();
+  const close = calendar.getByRole('button', { name: 'Закрыть' });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.tap();
+  await expect(calendar).toBeHidden();
+  await expect(date).toBeFocused();
+  await expect(date).toHaveValue('30.04.2026');
+  await expect(dialog.getByLabel('Время', { exact: true })).toHaveValue(
+    '00:45',
+  );
   await dialog.getByLabel('Препарат', { exact: true }).fill('Препарат');
   await dialog
     .getByLabel('Дозировка', { exact: true })

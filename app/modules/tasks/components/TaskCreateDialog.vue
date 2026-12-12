@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isCalendarDate, localCalendarDate } from '~/domain/calendar';
 import type { Plot, Task } from '~/domain/garden';
+import CalendarDateField from '~/shared/components/CalendarDateField.vue';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const props = defineProps<{ plot: Plot }>();
@@ -106,14 +107,12 @@ async function save(): Promise<void> {
             variant="outlined"
             required
           />
-          <v-text-field
+          <CalendarDateField
             v-model="date"
-            type="date"
+            :allowed-month="context.month"
             :label="$t('pages.tasks.form.date')"
-            :error-messages="submitted && dateError ? $t(dateError) : []"
+            :error-messages="submitted && dateError ? $t(dateError) : ''"
             :disabled="saving"
-            variant="outlined"
-            required
           />
         </v-card-text>
         <v-card-actions class="flex-wrap justify-end">

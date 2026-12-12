@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isCalendarDate } from '~/domain/calendar';
 import type { Task } from '~/domain/garden';
+import CalendarDateField from '~/shared/components/CalendarDateField.vue';
 import {
   isClockTime,
   localTreatmentFields,
@@ -84,9 +85,8 @@ async function save(): Promise<void> {
             <legend class="mb-2">
               {{ $t('pages.tasks.treatment.localDateTime') }}
             </legend>
-            <v-text-field
+            <CalendarDateField
               v-model="date"
-              type="date"
               :label="$t('pages.tasks.form.date')"
               :disabled="pending"
               :error-messages="dateError"
