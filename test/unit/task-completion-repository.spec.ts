@@ -71,9 +71,9 @@ describe('Task details and completion repository', () => {
     expect((await repository.getTask(treatmentId))?.target).toBeUndefined();
   });
 
-  it('records one event and returns the same completed status from both reads', async () => {
+  it('saves one record and returns the same completed status from both reads', async () => {
     const repository = createRepository();
-    const original = await repository.getCareEvents('dacha');
+    const original = await repository.getCareRecords('dacha');
 
     const [first, simultaneous] = await Promise.all([
       repository.completeTask(normalTaskId, { performedAt }),
@@ -91,52 +91,53 @@ describe('Task details and completion repository', () => {
       target: 'Яблоня Антоновка',
     });
     expect((await repository.getTask(normalTaskId))?.task).toEqual(first.task);
-    expect(await repository.getCareEvents('dacha')).toEqual(
+    expect(await repository.getCareRecords('dacha')).toEqual(
       expect.arrayContaining([
         ...original,
         expect.objectContaining({
-          id: first.eventId,
+          id: first.recordId,
           plotId: 'dacha',
           plantId: 'apple-antonovka',
           taskId: normalTaskId,
+          taskSource: 'system',
           type: 'inspection',
           performedAt,
         }),
       ]),
     );
-    expect(await repository.getCareEvents('dacha')).toHaveLength(
+    expect(await repository.getCareRecords('dacha')).toHaveLength(
       original.length + 1,
     );
-    expect(await createRepository().getCareEvents('dacha')).toEqual(original);
+    expect(await createRepository().getCareRecords('dacha')).toEqual(original);
   });
 
   it('undoes only the matching completion and ignores a late undo after a new completion', async () => {
     const repository = createRepository();
-    const original = await repository.getCareEvents('dacha');
+    const original = await repository.getCareRecords('dacha');
     const first = await repository.completeTask(normalTaskId, { performedAt });
     await expect(
-      repository.undoTaskCompletion(normalTaskId, first.eventId),
+      repository.undoTaskCompletion(normalTaskId, first.recordId),
     ).resolves.toMatchObject({ status: 'open' });
-    await expect(repository.getCareEvents('dacha')).resolves.toEqual(original);
+    await expect(repository.getCareRecords('dacha')).resolves.toEqual(original);
 
     const next = await repository.completeTask(normalTaskId, { performedAt });
-    expect(next.eventId).not.toBe(first.eventId);
+    expect(next.recordId).not.toBe(first.recordId);
     await expect(
-      repository.undoTaskCompletion(normalTaskId, first.eventId),
+      repository.undoTaskCompletion(normalTaskId, first.recordId),
     ).resolves.toEqual(next.task);
-    const history = await repository.getCareEvents('dacha');
+    const history = await repository.getCareRecords('dacha');
     expect(history).toHaveLength(original.length + 1);
     expect(history).toEqual(
       expect.arrayContaining([
         ...original,
-        expect.objectContaining({ id: next.eventId }),
+        expect.objectContaining({ id: next.recordId }),
       ]),
     );
   });
 
   it('rejects missing, invalid and noncanonical treatment data without changing history', async () => {
     const repository = createRepository();
-    const original = await repository.getCareEvents('dacha');
+    const original = await repository.getCareRecords('dacha');
     const details = { productName: 'Product', dosage: 'Measured dose' };
 
     for (const input of [
@@ -155,12 +156,12 @@ describe('Task details and completion repository', () => {
       repository.completeTask('missing', { performedAt }),
     ).rejects.toThrow();
     expect((await repository.getTask(treatmentId))?.task.status).toBe('open');
-    expect(await repository.getCareEvents('dacha')).toEqual(original);
+    expect(await repository.getCareRecords('dacha')).toEqual(original);
   });
 
   it('retains the actual time, product and dosage of a saved treatment', async () => {
     const repository = createRepository();
-    const { eventId } = await repository.completeTask(treatmentId, {
+    const { recordId } = await repository.completeTask(treatmentId, {
       performedAt,
       productName: ' Product ',
       dosage: ' Measured dose ',
@@ -168,8 +169,8 @@ describe('Task details and completion repository', () => {
     expect((await repository.getTask(treatmentId))?.task.status).toBe(
       'completed',
     );
-    const saved = (await repository.getCareEvents('dacha')).find(
-      ({ id }) => id === eventId,
+    const saved = (await repository.getCareRecords('dacha')).find(
+      ({ id }) => id === recordId,
     );
     expect(saved).toMatchObject({
       performedAt,
@@ -179,8 +180,8 @@ describe('Task details and completion repository', () => {
       type: 'treatment',
     });
     await expect(
-      repository.undoTaskCompletion(treatmentId, eventId),
+      repository.undoTaskCompletion(treatmentId, recordId),
     ).rejects.toThrow();
-    expect(await repository.getCareEvents('dacha')).toContainEqual(saved);
+    expect(await repository.getCareRecords('dacha')).toContainEqual(saved);
   });
 });

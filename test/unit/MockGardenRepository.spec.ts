@@ -141,7 +141,7 @@ describe('MockGardenRepository', () => {
     const summaries = await repository.getPlantCategorySummaries('dacha');
     const cultures = await repository.getCultures();
     const weather = await repository.getCurrentWeather('dacha');
-    const careEvents = await repository.getCareEvents('dacha');
+    const careRecords = await repository.getCareRecords('dacha');
 
     plots.forEach((item) => {
       item.location.name = 'изменено';
@@ -167,8 +167,8 @@ describe('MockGardenRepository', () => {
     if (weather) {
       weather.temperature = -50;
     }
-    careEvents.forEach((event) => {
-      event.note = 'изменено';
+    careRecords.forEach((record) => {
+      record.productName = 'изменено';
     });
 
     expect(
@@ -198,8 +198,8 @@ describe('MockGardenRepository', () => {
     ).toBe(true);
     expect((await repository.getCurrentWeather('dacha'))?.temperature).toBe(18);
     expect(
-      (await repository.getCareEvents('dacha')).some(
-        (event) => event.note === 'изменено',
+      (await repository.getCareRecords('dacha')).some(
+        (record) => record.productName === 'изменено',
       ),
     ).toBe(false);
   });
@@ -353,20 +353,20 @@ describe('MockGardenRepository', () => {
     ).resolves.toBeNull();
   });
 
-  it('returns plot care events newest first with treatment details', async () => {
+  it('returns plot care records newest first with treatment details', async () => {
     const repository = createRepository();
 
-    const careEvents = await repository.getCareEvents('dacha');
+    const careRecords = await repository.getCareRecords('dacha');
 
-    expect(careEvents.map((event) => event.id)).toEqual([
+    expect(careRecords.map((record) => record.id)).toEqual([
       'dacha-inspection-2026-05-10',
       'dacha-treatment-2026-04-20',
       'dacha-manual-treatment-2026-04-05',
     ]);
-    expect(careEvents.every((event) => event.plotId === 'dacha')).toBe(true);
+    expect(careRecords.every((record) => record.plotId === 'dacha')).toBe(true);
 
-    const treatment = careEvents.find(
-      (event) => event.id === 'dacha-treatment-2026-04-20',
+    const treatment = careRecords.find(
+      (record) => record.id === 'dacha-treatment-2026-04-20',
     );
     expect(treatment).toMatchObject({
       plantId: 'apple-antonovka',
@@ -377,24 +377,26 @@ describe('MockGardenRepository', () => {
       dosage: '2 мл на 10 л воды',
       createdAt: '2026-04-20T08:00:00Z',
     });
-    await expect(repository.getCareEvents('missing-plot')).resolves.toEqual([]);
+    await expect(repository.getCareRecords('missing-plot')).resolves.toEqual(
+      [],
+    );
   });
 
   it('returns a manual treatment without a task id', async () => {
     const repository = createRepository();
 
-    const careEvents = await repository.getCareEvents('dacha');
-    const manualEvent = careEvents.find(
-      (event) => event.id === 'dacha-manual-treatment-2026-04-05',
+    const careRecords = await repository.getCareRecords('dacha');
+    const manualRecord = careRecords.find(
+      (record) => record.id === 'dacha-manual-treatment-2026-04-05',
     );
 
-    expect(manualEvent).toMatchObject({
+    expect(manualRecord).toMatchObject({
       type: 'treatment',
-      performedAt: '2026-04-05T09:15:00Z',
+      performedDate: '2026-04-05',
       productName: 'Скор',
       dosage: '2 мл на 10 л воды',
     });
-    expect(manualEvent?.taskId).toBeUndefined();
+    expect(manualRecord?.taskId).toBeUndefined();
   });
 
   it('returns a stable mock user profile', async () => {
@@ -870,25 +872,25 @@ describe('MockGardenRepository deletePlot', () => {
     ).resolves.toEqual({ plants: [homePlant] });
   });
 
-  it('hides weather and care events for the removed plot without erasing the source history', async () => {
+  it('hides weather and care records for the removed plot without erasing the source history', async () => {
     const repository = createRepository();
-    const history = await repository.getCareEvents('dacha');
+    const history = await repository.getCareRecords('dacha');
     const homeWeather = await repository.getCurrentWeather('home');
-    const homeHistory = await repository.getCareEvents('home');
+    const homeHistory = await repository.getCareRecords('home');
     expect(history).not.toHaveLength(0);
     await expect(repository.getCurrentWeather('dacha')).resolves.not.toBeNull();
 
     await repository.deletePlot('dacha');
 
     await expect(repository.getCurrentWeather('dacha')).resolves.toBeNull();
-    await expect(repository.getCareEvents('dacha')).resolves.toEqual([]);
+    await expect(repository.getCareRecords('dacha')).resolves.toEqual([]);
     await expect(repository.getCurrentWeather('home')).resolves.toEqual(
       homeWeather,
     );
-    await expect(repository.getCareEvents('home')).resolves.toEqual(
+    await expect(repository.getCareRecords('home')).resolves.toEqual(
       homeHistory,
     );
-    await expect(createRepository().getCareEvents('dacha')).resolves.toEqual(
+    await expect(createRepository().getCareRecords('dacha')).resolves.toEqual(
       history,
     );
   });
@@ -903,7 +905,7 @@ describe('MockGardenRepository deletePlot', () => {
       'fruit-berry',
     );
     const weather = await repository.getCurrentWeather('dacha');
-    const history = await repository.getCareEvents('dacha');
+    const history = await repository.getCareRecords('dacha');
 
     await expect(repository.deletePlot('missing-plot')).rejects.toThrow();
     await expect(repository.deletePlot('home')).rejects.toThrow();
@@ -919,7 +921,7 @@ describe('MockGardenRepository deletePlot', () => {
     await expect(repository.getCurrentWeather('dacha')).resolves.toEqual(
       weather,
     );
-    await expect(repository.getCareEvents('dacha')).resolves.toEqual(history);
+    await expect(repository.getCareRecords('dacha')).resolves.toEqual(history);
   });
 });
 
@@ -1022,9 +1024,9 @@ describe('MockGardenRepository deletePlant', () => {
       'fruit-berry',
       { pageSize: 100 },
     );
-    const history = await repository.getCareEvents('dacha');
+    const history = await repository.getCareRecords('dacha');
     expect(firstPage.plants.some((plant) => plant.id === id)).toBe(true);
-    expect(history.some((event) => event.plantId === id)).toBe(true);
+    expect(history.some((record) => record.plantId === id)).toBe(true);
 
     await repository.deletePlant(id);
 
@@ -1039,7 +1041,7 @@ describe('MockGardenRepository deletePlant', () => {
     await expect(
       repository.getPlantCategorySummaries('dacha'),
     ).resolves.toContainEqual({ category: 'fruit-berry', count: 31 });
-    await expect(repository.getCareEvents('dacha')).resolves.toEqual(history);
+    await expect(repository.getCareRecords('dacha')).resolves.toEqual(history);
   });
 
   it('drops an empty category and leaves other categories and plots intact', async () => {
@@ -1079,7 +1081,7 @@ describe('MockGardenRepository deletePlant', () => {
       'dacha',
       'fruit-berry',
     );
-    const history = await repository.getCareEvents('dacha');
+    const history = await repository.getCareRecords('dacha');
 
     await expect(repository.deletePlant('missing-plant')).rejects.toThrow();
     await expect(repository.deletePlant(id)).rejects.toThrow();
@@ -1089,6 +1091,6 @@ describe('MockGardenRepository deletePlant', () => {
     await expect(
       repository.getPlantsByPlotCategory('dacha', 'fruit-berry'),
     ).resolves.toEqual(page);
-    await expect(repository.getCareEvents('dacha')).resolves.toEqual(history);
+    await expect(repository.getCareRecords('dacha')).resolves.toEqual(history);
   });
 });

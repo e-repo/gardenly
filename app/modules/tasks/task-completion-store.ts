@@ -6,7 +6,8 @@ import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 interface UndoableCompletion {
   taskId: string;
   title: string;
-  eventId: string;
+  source: Task['source'];
+  recordId: string;
 }
 
 export const useTaskCompletionStore = defineStore('task-completion', () => {
@@ -40,7 +41,8 @@ export const useTaskCompletionStore = defineStore('task-completion', () => {
         undoable.value = {
           taskId: task.id,
           title: task.title,
-          eventId: result.eventId,
+          source: task.source,
+          recordId: result.recordId,
         };
       }
       return true;
@@ -52,15 +54,15 @@ export const useTaskCompletionStore = defineStore('task-completion', () => {
     }
   }
 
-  function dismissUndo(eventId: string): void {
-    if (undoable.value?.eventId === eventId) undoable.value = null;
+  function dismissUndo(recordId: string): void {
+    if (undoable.value?.recordId === recordId) undoable.value = null;
   }
 
-  async function undo(eventId: string): Promise<void> {
+  async function undo(recordId: string): Promise<void> {
     const completion = undoable.value;
     if (
       !completion ||
-      completion.eventId !== eventId ||
+      completion.recordId !== recordId ||
       pending.has(completion.taskId)
     ) {
       return;
@@ -69,10 +71,10 @@ export const useTaskCompletionStore = defineStore('task-completion', () => {
     pending.add(taskId);
     notifications.clearError(undoError);
     try {
-      const task = await repository.undoTaskCompletion(taskId, eventId);
+      const task = await repository.undoTaskCompletion(taskId, recordId);
       statuses.set(taskId, task.status);
       lastChangedTask.value = task;
-      dismissUndo(eventId);
+      dismissUndo(recordId);
     } catch {
       notifications.showError(undoError);
     } finally {

@@ -1,16 +1,16 @@
 import type {
-  CareEventsPage,
+  CareRecordsPage,
   CarePeriod,
   GardenRepository,
 } from '~/domain/garden';
 
-export function useCareEvents(
+export function useCareRecords(
   repository: GardenRepository,
   plotId: string,
   plantId: Ref<string | null>,
   period: Ref<CarePeriod | undefined>,
 ) {
-  const page = shallowRef<CareEventsPage>();
+  const page = shallowRef<CareRecordsPage>();
   const failed = shallowRef(false);
   const revision = shallowRef(0);
   const query = computed(() => ({
@@ -29,7 +29,7 @@ export function useCareEvents(
       page.value = undefined;
       failed.value = false;
       try {
-        const result = await repository.getCareEventsPage(plotId, filters);
+        const result = await repository.getCareRecordsPage(plotId, filters);
         if (!request.signal.aborted) page.value = result;
       } catch {
         if (!request.signal.aborted) failed.value = true;
@@ -51,7 +51,7 @@ export function useCareEvents(
       return;
     }
     try {
-      const next = await repository.getCareEventsPage(plotId, {
+      const next = await repository.getCareRecordsPage(plotId, {
         ...query.value,
         pageToken: current.nextPageToken,
       });
@@ -59,10 +59,12 @@ export function useCareEvents(
         done('empty');
         return;
       }
-      const events = new Map(current.events.map((event) => [event.id, event]));
-      for (const event of next.events) events.set(event.id, event);
+      const records = new Map(
+        current.records.map((record) => [record.id, record]),
+      );
+      for (const record of next.records) records.set(record.id, record);
       page.value = {
-        events: [...events.values()],
+        records: [...records.values()],
         nextPageToken: next.nextPageToken,
       };
       done(next.nextPageToken ? 'ok' : 'empty');

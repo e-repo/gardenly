@@ -4,84 +4,87 @@ import type { ManualCareInput } from '~/domain/garden';
 
 const input: ManualCareInput = {
   type: 'treatment',
-  performedAt: '2025-03-01T10:00:00Z',
+  performedDate: '2025-03-01',
   productName: ' Препарат ',
   dosage: ' 2 мл ',
 };
 
-describe('Manual care events', () => {
+describe('Manual care records', () => {
   it('creates independent manual records and moves an edited record without changing its identity', async () => {
     const repo = new MockGardenRepository();
-    const first = await repo.createCareEvent('home', input);
+    const first = await repo.createCareRecord('home', input);
     expect(first).toMatchObject({
       source: 'manual',
       productName: 'Препарат',
       dosage: '2 мл',
     });
     expect(first).not.toHaveProperty('taskId');
-    const second = await repo.createCareEvent('home', {
+    expect(first).not.toHaveProperty('performedAt');
+    expect(first).not.toHaveProperty('note');
+    const second = await repo.createCareRecord('home', {
       ...input,
-      performedAt: '2025-03-02T10:00:00Z',
+      performedDate: '2025-03-02',
     });
-    expect(await repo.getCareEvents('home')).toEqual([second, first]);
-    const updated = await repo.updateCareEvent(first.id, {
+    expect(await repo.getCareRecords('home')).toEqual([second, first]);
+    const updated = await repo.updateCareRecord(first.id, {
       type: 'watering',
-      performedAt: '2025-03-03T10:00:00Z',
-      note: ' Полив ',
+      performedDate: '2025-03-03',
     });
     expect(updated).toMatchObject({
       id: first.id,
       plotId: 'home',
       createdAt: first.createdAt,
       source: 'manual',
-      note: 'Полив',
+      performedDate: '2025-03-03',
     });
     expect(updated.productName).toBeUndefined();
     expect(updated.dosage).toBeUndefined();
-    expect(await repo.getCareEvents('home')).toEqual([updated, second]);
+    expect(await repo.getCareRecords('home')).toEqual([updated, second]);
   });
 
   it.each([
     { productName: ' ' },
     { dosage: undefined },
-    { performedAt: '2025-02-29T00:00:00Z' },
-    { performedAt: '2999-01-01T00:00:00Z' },
+    { performedDate: '2025-02-29' },
+    { performedDate: '2999-01-01' },
     { plantId: 'apple-antonovka' },
     { type: 'unknown' as ManualCareInput['type'] },
   ])('rejects invalid changes atomically %o', async (invalid) => {
     const repo = new MockGardenRepository();
-    const original = await repo.createCareEvent('home', input);
-    const other = await repo.getCareEvents('dacha');
+    const original = await repo.createCareRecord('home', input);
+    const other = await repo.getCareRecords('dacha');
     await expect(
-      repo.createCareEvent('home', { ...input, ...invalid }),
+      repo.createCareRecord('home', { ...input, ...invalid }),
     ).rejects.toThrow();
     await expect(
-      repo.updateCareEvent(original.id, { ...input, ...invalid }),
+      repo.updateCareRecord(original.id, { ...input, ...invalid }),
     ).rejects.toThrow();
-    expect(await repo.getCareEvents('home')).toEqual([original]);
-    expect(await repo.getCareEvents('dacha')).toEqual(other);
+    expect(await repo.getCareRecords('home')).toEqual([original]);
+    expect(await repo.getCareRecords('dacha')).toEqual(other);
   });
 
-  it('protects task events, legacy events and unknown plots', async () => {
+  it('protects task records, legacy records and unknown plots', async () => {
     const repo = new MockGardenRepository();
-    const { eventId } = await repo.completeTask('system-inspect-apples', input);
-    const original = await repo.getCareEvents('dacha');
-    await expect(repo.createCareEvent('missing', input)).rejects.toThrow();
-    for (const id of [eventId, 'dacha-inspection-2026-05-10', 'missing']) {
-      await expect(repo.updateCareEvent(id, input)).rejects.toThrow();
+    const { recordId } = await repo.completeTask('system-inspect-apples', {
+      performedAt: '2025-03-01T10:00:00Z',
+    });
+    const original = await repo.getCareRecords('dacha');
+    await expect(repo.createCareRecord('missing', input)).rejects.toThrow();
+    for (const id of [recordId, 'dacha-inspection-2026-05-10', 'missing']) {
+      await expect(repo.updateCareRecord(id, input)).rejects.toThrow();
     }
-    expect(await repo.getCareEvents('dacha')).toEqual(original);
+    expect(await repo.getCareRecords('dacha')).toEqual(original);
   });
 
   it('can retain a deleted plant link but cannot create a new link to it', async () => {
     const repo = new MockGardenRepository();
     const linked = { ...input, plantId: 'apple-antonovka' };
-    const event = await repo.createCareEvent('dacha', linked);
+    const record = await repo.createCareRecord('dacha', linked);
     await repo.deletePlant(linked.plantId);
     await expect(
-      repo.updateCareEvent(event.id, { ...linked, note: 'Правка' }),
-    ).resolves.toMatchObject({ plantId: linked.plantId, note: 'Правка' });
-    await expect(repo.createCareEvent('dacha', linked)).rejects.toThrow();
+      repo.updateCareRecord(record.id, { ...linked, dosage: '4 мл' }),
+    ).resolves.toMatchObject({ plantId: linked.plantId, dosage: '4 мл' });
+    await expect(repo.createCareRecord('dacha', linked)).rejects.toThrow();
   });
 });
 
@@ -92,56 +95,110 @@ describe('Care history pages', () => {
 
   it('filters by plant and inclusive plot days before paging', async () => {
     const repo = new MockGardenRepository();
-    for (const performedAt of [
-      '2025-02-28T20:59:59Z',
-      '2025-02-28T21:00:00Z',
-      '2025-03-02T20:59:59Z',
-      '2025-03-02T21:00:00Z',
+    for (const performedDate of [
+      '2025-02-28',
+      '2025-03-01',
+      '2025-03-02',
+      '2025-03-03',
     ]) {
-      await repo.createCareEvent('dacha', { ...input, performedAt, plantId });
+      await repo.createCareRecord('dacha', {
+        ...input,
+        performedDate,
+        plantId,
+      });
     }
-    await repo.createCareEvent('dacha', input);
-    const first = await repo.getCareEventsPage('dacha', filters);
-    expect(first.events.map((e) => e.performedAt)).toEqual([
-      '2025-03-02T20:59:59Z',
-    ]);
+    await repo.createCareRecord('dacha', input);
+    const first = await repo.getCareRecordsPage('dacha', filters);
+    expect(first.records.map((e) => e.performedDate)).toEqual(['2025-03-02']);
     expect(first.nextPageToken).toBeTruthy();
-    const last = await repo.getCareEventsPage('dacha', {
+    const last = await repo.getCareRecordsPage('dacha', {
       ...filters,
       pageToken: first.nextPageToken,
     });
-    expect(last.events.map((e) => e.performedAt)).toEqual([
-      '2025-02-28T21:00:00Z',
-    ]);
+    expect(last.records.map((e) => e.performedDate)).toEqual(['2025-03-01']);
     expect(last.nextPageToken).toBeUndefined();
   });
 
-  it('uses a stable tie breaker for equal instants and binds cursors to the query', async () => {
+  it('mixes local days and exact task times across a page boundary', async () => {
+    const repo = new MockGardenRepository();
+    const task = await repo.createTask({
+      plotId: 'home',
+      title: 'Подвязать малину',
+      date: period.start,
+    });
+    await repo.completeTask(task.id, { performedAt: '2025-02-28T21:00:00Z' });
+    const manual = await repo.createCareRecord('home', input);
+    const first = await repo.getCareRecordsPage('home', {
+      period,
+      pageSize: 1,
+    });
+    expect(first.records).toEqual([
+      expect.objectContaining({
+        taskTitle: task.title,
+        taskSource: 'user',
+        source: 'task',
+        performedDate: period.start,
+      }),
+    ]);
+    const next = await repo.getCareRecordsPage('home', {
+      period,
+      pageToken: first.nextPageToken,
+    });
+    expect(next.records).toEqual([manual]);
+    expect((await repo.getMonthlyTasks('home', '2025-03')).progress).toEqual({
+      total: 1,
+      completed: 1,
+    });
+  });
+
+  it('keeps manual days fixed when a plot time zone changes', async () => {
+    const repo = new MockGardenRepository();
+    const plot = await repo.getPlot('home');
+    if (!plot) throw new Error('Missing plot');
+    const manual = await repo.createCareRecord(plot.id, input);
+    const task = await repo.createTask({
+      plotId: plot.id,
+      date: period.start,
+      title: 'Полить малину',
+    });
+    await repo.completeTask(task.id, { performedAt: '2025-02-28T21:00:00Z' });
+    await repo.updatePlot(plot.id, {
+      name: plot.name,
+      location: { ...plot.location, timezone: 'Europe/London' },
+    });
+    const page = await repo.getCareRecordsPage(plot.id, { period });
+    expect(page.records).toEqual([manual]);
+    expect(
+      (await repo.getCareRecords(plot.id)).map((item) => item.performedDate),
+    ).toEqual([period.start, '2025-02-28']);
+  });
+
+  it('uses a stable tie breaker for equal dates and binds cursors to the query', async () => {
     const repo = new MockGardenRepository();
     for (let i = 0; i < 3; i++)
-      await repo.createCareEvent('dacha', { ...input, plantId });
-    const first = await repo.getCareEventsPage('dacha', filters);
+      await repo.createCareRecord('dacha', { ...input, plantId });
+    const first = await repo.getCareRecordsPage('dacha', filters);
     const pageToken = first.nextPageToken;
-    const rest = await repo.getCareEventsPage('dacha', {
+    const rest = await repo.getCareRecordsPage('dacha', {
       ...filters,
       pageToken,
       pageSize: 2,
     });
-    const ids = [...first.events, ...rest.events].map((event) => event.id);
+    const ids = [...first.records, ...rest.records].map((record) => record.id);
     expect(new Set(ids).size).toBe(3);
     expect(ids).toEqual([...ids].sort((a, b) => a.localeCompare(b)));
     expect(rest.nextPageToken).toBeUndefined();
     await expect(
-      repo.getCareEventsPage('home', { ...filters, pageToken }),
+      repo.getCareRecordsPage('home', { ...filters, pageToken }),
     ).rejects.toThrow();
     await expect(
-      repo.getCareEventsPage('dacha', { plantId, pageToken }),
+      repo.getCareRecordsPage('dacha', { plantId, pageToken }),
     ).rejects.toThrow();
     await expect(
-      repo.getCareEventsPage('dacha', { period, pageToken }),
+      repo.getCareRecordsPage('dacha', { period, pageToken }),
     ).rejects.toThrow();
     await expect(
-      repo.getCareEventsPage('dacha', { pageToken: 'unknown' }),
+      repo.getCareRecordsPage('dacha', { pageToken: 'unknown' }),
     ).rejects.toThrow();
   });
 
@@ -149,11 +206,11 @@ describe('Care history pages', () => {
     const repo = new MockGardenRepository();
     for (const start of ['2025-02-30', '2025-03-03']) {
       await expect(
-        repo.getCareEventsPage('dacha', { period: { ...period, start } }),
+        repo.getCareRecordsPage('dacha', { period: { ...period, start } }),
       ).rejects.toThrow();
     }
     await expect(
-      repo.getCareEventsPage('dacha', { pageSize: -1 }),
+      repo.getCareRecordsPage('dacha', { pageSize: -1 }),
     ).rejects.toThrow();
   });
 });

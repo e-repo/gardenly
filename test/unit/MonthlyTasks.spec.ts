@@ -192,7 +192,7 @@ describe('Monthly tasks', () => {
     await flushPromises();
     const action = wrapper.getComponent(TaskDetails).get('button');
     const body = new DOMWrapper(document.body);
-    const initialHistory = await repository.getCareEvents('dacha');
+    const initialHistory = await repository.getCareRecords('dacha');
     await action.trigger('click');
     await flushPromises();
     let dialog = body.get('[role="dialog"]');
@@ -212,12 +212,13 @@ describe('Monthly tasks', () => {
     await flushPromises();
     expect(body.find('[role="dialog"]').exists()).toBe(false);
     expect(save).not.toHaveBeenCalled();
-    expect(await repository.getCareEvents('dacha')).toEqual(initialHistory);
+    expect(await repository.getCareRecords('dacha')).toEqual(initialHistory);
 
     await action.trigger('click');
     await flushPromises();
     dialog = body.get('[role="dialog"]');
     const date = dialog.get<HTMLInputElement>(dateInput);
+    expect(dialog.text()).not.toContain('Моя задача');
     const time = dialog.get<HTMLInputElement>('input[type="time"]');
     setDateModel(wrapper, '');
     await time.setValue('');
@@ -258,7 +259,7 @@ describe('Monthly tasks', () => {
     expect(time.element.value).toBe('00:45');
     expect(product.element.value).toBe('Препарат');
     expect(dosage.element.value).toBe('Записанная дозировка');
-    expect(await repository.getCareEvents('dacha')).toEqual(initialHistory);
+    expect(await repository.getCareRecords('dacha')).toEqual(initialHistory);
 
     await dialog.get('form').trigger('submit');
     await flushPromises();
@@ -271,7 +272,7 @@ describe('Monthly tasks', () => {
     expect(row.text()).toContain('Выполнена');
   });
 
-  it('marks an ordinary task only after saving and undoes the exact event', async () => {
+  it('marks an ordinary task only after saving and undoes the exact record', async () => {
     const repository = new MockGardenRepository(now);
     const finish = repository.completeTask.bind(repository);
     const deferred = Promise.withResolvers<undefined>();
@@ -314,7 +315,7 @@ describe('Monthly tasks', () => {
     expect(readPlan).toHaveBeenLastCalledWith('home', '2026-05', {
       pageSize: 1,
     });
-    const [event] = await repository.getCareEvents('home');
+    const [record] = await repository.getCareRecords('home');
     const body = new DOMWrapper(document.body);
     expect(body.text()).toContain(`Задача «${title}» выполнена`);
     const undoButton = body
@@ -324,13 +325,13 @@ describe('Monthly tasks', () => {
     await flushPromises();
     expect(undo).toHaveBeenCalledExactlyOnceWith(
       'system-inspect-beds',
-      event?.id,
+      record?.id,
     );
     expect(row.text()).not.toContain('Выполнена');
     expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
       '0',
     );
-    expect(await repository.getCareEvents('home')).toEqual([]);
+    expect(await repository.getCareRecords('home')).toEqual([]);
   });
 
   it('ignores a completion summary that arrives after the undo summary', async () => {
@@ -445,6 +446,8 @@ describe('Monthly tasks', () => {
     await flushPromises();
 
     const details = wrapper.getComponent(TaskDetails);
+    expect(link.text()).not.toContain('Моя задача');
+    expect(details.text()).not.toContain('Моя задача');
     const header = details.get('header');
     expect(details.findAll('h1')).toHaveLength(1);
     expect(header.get('h1').text()).toBe('Осмотреть яблони');
@@ -474,9 +477,16 @@ describe('Monthly tasks', () => {
     await wrapper.vm.$router.push(link.element.pathname);
     await flushPromises();
     const details = wrapper.getComponent(TaskDetails);
+    expect(link.text()).toContain('Моя задача');
+    expect(details.text()).toContain('Моя задача');
     expect(details.get('h1').text()).toContain(task.title);
     expect(details.get('header .text-body-2').text()).toBe('Дом');
     expect(details.text()).not.toContain('Инструкция');
+    await details.get('button').trigger('click');
+    await flushPromises();
+    expect(new DOMWrapper(document.body).get('.v-snackbar').text()).toContain(
+      'Моя задача',
+    );
 
     await wrapper.vm.$router.push('/tasks/missing');
     await flushPromises();
@@ -792,7 +802,7 @@ describe('Monthly tasks', () => {
     expect(done).toHaveBeenCalledWith('empty');
     expect(rows).toHaveLength(111);
     expect(
-      rows.filter((row) => row.get('a').text().endsWith(title)),
+      rows.filter((row) => row.get('a span.d-block').text() === title),
     ).toHaveLength(1);
     expect(rows.at(-1)?.get('time').attributes('datetime')).toBe('2026-05-29');
   });

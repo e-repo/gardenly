@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserTaskTag from '~/shared/components/UserTaskTag.vue';
 import { isCalendarDate } from '~/domain/calendar';
 import type { Task } from '~/domain/garden';
 import CalendarDateField from '~/shared/components/CalendarDateField.vue';
@@ -80,6 +81,7 @@ async function save(): Promise<void> {
       </v-card-title>
       <v-form novalidate @submit.prevent="save">
         <v-card-text>
+          <UserTaskTag v-if="task.source === 'user'" class="mb-2" />
           <p class="mb-3">{{ task.title }}</p>
           <fieldset class="treatment-local-time">
             <legend class="mb-2">

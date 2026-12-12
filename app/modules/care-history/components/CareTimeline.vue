@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { CareEvent } from '~/domain/garden';
+import UserTaskTag from '~/shared/components/UserTaskTag.vue';
+import type { CareRecord } from '~/domain/garden';
 const props = defineProps<{
-  events: CareEvent[];
+  records: CareRecord[];
   plants: Map<string, string>;
   timeZone: string;
 }>();
-const emit = defineEmits<{ edit: [event: CareEvent] }>();
+const emit = defineEmits<{ edit: [record: CareRecord] }>();
 const { locale } = useI18n();
 const formatter = computed(
   () =>
@@ -13,6 +14,13 @@ const formatter = computed(
       timeZone: props.timeZone,
       dateStyle: 'medium',
       timeStyle: 'short',
+    }),
+);
+const dateFormatter = computed(
+  () =>
+    new Intl.DateTimeFormat(locale.value, {
+      timeZone: 'UTC',
+      dateStyle: 'medium',
     }),
 );
 </script>
@@ -32,30 +40,45 @@ const formatter = computed(
     align="start"
     class="history-timeline"
   >
-    <v-timeline-item v-for="event in events" :key="event.id" role="listitem">
-      <time class="text-body-2" :datetime="event.performedAt">{{
-        formatter.format(new Date(event.performedAt))
-      }}</time>
+    <v-timeline-item v-for="record in records" :key="record.id" role="listitem">
+      <time
+        class="text-body-2"
+        :datetime="record.performedAt ?? record.performedDate"
+        >{{
+          record.performedAt
+            ? formatter.format(new Date(record.performedAt))
+            : dateFormatter.format(new Date(record.performedDate))
+        }}</time
+      >
       <h2 class="text-body-1 font-weight-medium">
-        {{ $t(`pages.history.types.${event.type}`) }}
+        {{
+          record.taskSource === 'user' && record.taskTitle
+            ? record.taskTitle
+            : $t(`pages.history.types.${record.type}`)
+        }}
       </h2>
-      <p v-if="event.plantId">
-        {{ plants.get(event.plantId) || $t('pages.history.unavailable') }}
+      <UserTaskTag
+        v-if="record.source === 'manual' || record.taskSource === 'user'"
+        class="my-1"
+      />
+      <p v-if="record.plantId">
+        {{ plants.get(record.plantId) || $t('pages.history.unavailable') }}
       </p>
       <p
-        v-if="event.type === 'treatment' && (event.productName || event.dosage)"
+        v-if="
+          record.type === 'treatment' && (record.productName || record.dosage)
+        "
       >
-        {{ [event.productName, event.dosage].filter(Boolean).join(' · ') }}
+        {{ [record.productName, record.dosage].filter(Boolean).join(' · ') }}
       </p>
-      <p v-if="event.note" class="mt-1">{{ event.note }}</p>
       <v-btn
-        v-if="event.source === 'manual' && event.taskId === undefined"
+        v-if="record.source === 'manual' && record.taskId === undefined"
         class="text-none px-0"
         prepend-icon="mdi-pencil-outline"
         variant="text"
         color="primary"
         min-height="44"
-        @click="emit('edit', event)"
+        @click="emit('edit', record)"
       >
         {{ $t('pages.history.edit') }}
       </v-btn>

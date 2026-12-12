@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserTaskTag from '~/shared/components/UserTaskTag.vue';
 import { RouterLink } from 'vue-router';
 import { localCalendarDate } from '~/domain/calendar';
 import type {
@@ -289,6 +290,7 @@ watch(
               <span class="d-block text-body-1 font-weight-medium">{{
                 task.title
               }}</span>
+              <UserTaskTag v-if="task.source === 'user'" class="mt-1" />
               <span v-if="task.target" class="d-block text-body-2">{{
                 task.target
               }}</span>

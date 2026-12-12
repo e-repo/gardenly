@@ -114,7 +114,7 @@ export interface CompleteTaskInput {
 
 export interface TaskCompletion {
   task: Task;
-  eventId: string;
+  recordId: string;
 }
 
 export interface NewTaskInput {
@@ -143,23 +143,27 @@ export interface MonthlyTasksPageRequest {
   pageToken?: string;
 }
 
-export interface ManualCareInput extends CompleteTaskInput {
+export interface ManualCareInput {
+  performedDate: string;
+  productName?: string;
+  dosage?: string;
   type: CareWorkType;
   plantId?: string;
-  note?: string;
 }
 
-export interface CareEvent {
+export interface CareRecord {
   source?: 'manual' | 'task';
   id: string;
   plotId: string;
   plantId?: string;
   taskId?: string;
+  taskSource?: Task['source'];
+  taskTitle?: string;
   type: CareWorkType;
-  performedAt: string;
+  performedDate: string;
+  performedAt?: string;
   productName?: string;
   dosage?: string;
-  note?: string;
   photoUrl?: string;
   createdAt: string;
 }
@@ -169,15 +173,15 @@ export interface CarePeriod {
   end: string;
 }
 
-export interface CareEventsPageRequest {
+export interface CareRecordsPageRequest {
   plantId?: string;
   period?: CarePeriod;
   pageSize?: number;
   pageToken?: string;
 }
 
-export interface CareEventsPage {
-  events: CareEvent[];
+export interface CareRecordsPage {
+  records: CareRecord[];
   nextPageToken?: string;
 }
 
@@ -228,12 +232,12 @@ export interface GardenRepository {
   createTask(input: NewTaskInput): Promise<Task>;
   getTask(id: string): Promise<TaskDetails | null>;
   completeTask(id: string, input: CompleteTaskInput): Promise<TaskCompletion>;
-  undoTaskCompletion(id: string, eventId: string): Promise<Task>;
-  createCareEvent(plotId: string, input: ManualCareInput): Promise<CareEvent>;
-  updateCareEvent(id: string, input: ManualCareInput): Promise<CareEvent>;
-  getCareEventsPage(
+  undoTaskCompletion(id: string, recordId: string): Promise<Task>;
+  createCareRecord(plotId: string, input: ManualCareInput): Promise<CareRecord>;
+  updateCareRecord(id: string, input: ManualCareInput): Promise<CareRecord>;
+  getCareRecordsPage(
     plotId: string,
-    page?: CareEventsPageRequest,
-  ): Promise<CareEventsPage>;
-  getCareEvents(plotId: string): Promise<CareEvent[]>;
+    page?: CareRecordsPageRequest,
+  ): Promise<CareRecordsPage>;
+  getCareRecords(plotId: string): Promise<CareRecord[]>;
 }

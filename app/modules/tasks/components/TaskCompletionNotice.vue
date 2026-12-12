@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserTaskTag from '~/shared/components/UserTaskTag.vue';
 import { useTaskCompletionStore } from '../task-completion-store';
 
 const completion = useTaskCompletionStore();
@@ -7,7 +8,7 @@ const completion = useTaskCompletionStore();
 <template>
   <v-snackbar
     v-if="completion.undoable"
-    :key="completion.undoable.eventId"
+    :key="completion.undoable.recordId"
     :model-value="true"
     :timeout="completion.pending.has(completion.undoable.taskId) ? -1 : 10000"
     color="teal-lighten-5"
@@ -16,9 +17,10 @@ const completion = useTaskCompletionStore();
     @update:model-value="
       !$event &&
       completion.undoable &&
-      completion.dismissUndo(completion.undoable.eventId)
+      completion.dismissUndo(completion.undoable.recordId)
     "
   >
+    <UserTaskTag v-if="completion.undoable.source === 'user'" class="me-2" />
     {{
       $t('pages.tasks.completion.notice', { title: completion.undoable.title })
     }}
@@ -28,7 +30,7 @@ const completion = useTaskCompletionStore();
         :loading="completion.pending.has(completion.undoable.taskId)"
         :disabled="completion.pending.has(completion.undoable.taskId)"
         min-height="44"
-        @click="completion.undo(completion.undoable.eventId)"
+        @click="completion.undo(completion.undoable.recordId)"
       >
         {{ $t('pages.tasks.completion.undo') }}
       </v-btn>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserTaskTag from '~/shared/components/UserTaskTag.vue';
 import type { Plot, TaskDetails } from '~/domain/garden';
 import DetailHeader from '~/shared/components/DetailHeader.vue';
 import { useTaskCompletionStore } from '../task-completion-store';
@@ -137,6 +138,10 @@ function markTask(): void {
         class="task-details"
       >
         <v-card-text>
+          <UserTaskTag
+            v-if="state.details.task.source === 'user'"
+            class="mb-3"
+          />
           <dl class="task-details__summary">
             <dt>{{ $t('pages.tasks.details.plannedDate') }}</dt>
             <dd>

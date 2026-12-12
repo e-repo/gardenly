@@ -2,41 +2,32 @@
 import { isCalendarDate, localCalendarDate } from '~/domain/calendar';
 import {
   careWorkTypes,
-  type CareEvent,
+  type CareRecord,
   type CareWorkType,
   type Plot,
   type ManualCareInput,
 } from '~/domain/garden';
 import CalendarDateField from '~/shared/components/CalendarDateField.vue';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
-import {
-  localTreatmentFields,
-  isClockTime,
-  treatmentTimeToUtc,
-} from '~/shared/local-treatment-time';
 
 const props = defineProps<{
   plot: Plot;
   plants: Map<string, string>;
-  event?: CareEvent;
+  record?: CareRecord;
 }>();
-const emit = defineEmits<{ saved: [event: CareEvent]; close: [] }>();
+const emit = defineEmits<{ saved: [record: CareRecord]; close: [] }>();
 const { t } = useI18n();
 const repository = useGardenRepository();
 const notifications = useErrorNotificationsStore();
-const errorKey = 'notifications.errors.saveCareEvent';
+const errorKey = 'notifications.errors.saveCareRecord';
 const titleId = useId();
 const timeZone = props.plot.location.timezone;
-const original = props.event;
-const initial = localTreatmentFields(
-  original ? new Date(original.performedAt) : new Date(),
-  timeZone,
+const original = props.record;
+const date = shallowRef(
+  original?.performedDate ?? localCalendarDate(new Date(), timeZone),
 );
-const date = shallowRef(initial.date);
-const time = shallowRef(initial.time);
 const type = shallowRef<CareWorkType | undefined>(original?.type);
 const plantId = shallowRef(original?.plantId ?? null);
-const note = shallowRef(original?.note ?? '');
 const product = shallowRef(original?.productName ?? '');
 const dosage = shallowRef(original?.dosage ?? '');
 const pending = shallowRef(false);
@@ -63,11 +54,6 @@ const plants = computed(() => {
 const missingTreatment = computed(
   () => !product.value.trim() || !dosage.value.trim(),
 );
-const performedAt = computed(() => {
-  if (original && date.value === initial.date && time.value === initial.time)
-    return original.performedAt;
-  return treatmentTimeToUtc(date.value, time.value, timeZone);
-});
 const dateError = computed(() => {
   if (!submittedAt.value) return '';
   if (!isCalendarDate(date.value)) return t('pages.tasks.form.dateInvalid');
@@ -75,34 +61,18 @@ const dateError = computed(() => {
     ? t('pages.history.futureDate')
     : '';
 });
-const timeError = computed(() => {
-  if (!submittedAt.value || dateError.value) return '';
-  if (!isClockTime(time.value)) return t('pages.tasks.treatment.timeInvalid');
-  if (!performedAt.value) return t('pages.tasks.treatment.timeUnavailable');
-  return Date.parse(performedAt.value) > submittedAt.value.getTime()
-    ? t('pages.history.futureTime')
-    : '';
-});
-
 onUnmounted(() => {
   notifications.clearError(errorKey);
 });
 
 function validatedInput(): ManualCareInput | undefined {
   const treatment = type.value === 'treatment';
-  if (
-    !type.value ||
-    !performedAt.value ||
-    dateError.value ||
-    timeError.value ||
-    (treatment && missingTreatment.value)
-  )
+  if (!type.value || dateError.value || (treatment && missingTreatment.value))
     return;
   return {
     type: type.value,
-    performedAt: performedAt.value,
+    performedDate: date.value,
     plantId: plantId.value === null ? undefined : plantId.value,
-    note: note.value.trim(),
     ...(treatment && {
       productName: product.value.trim(),
       dosage: dosage.value.trim(),
@@ -117,10 +87,10 @@ async function save() {
   if (!input) return;
   pending.value = true;
   try {
-    const event = original
-      ? await repository.updateCareEvent(original.id, input)
-      : await repository.createCareEvent(props.plot.id, input);
-    emit('saved', event);
+    const record = original
+      ? await repository.updateCareRecord(original.id, input)
+      : await repository.createCareRecord(props.plot.id, input);
+    emit('saved', record);
   } catch {
     notifications.showError(errorKey);
   } finally {
@@ -167,13 +137,6 @@ async function save() {
             :label="$t('pages.tasks.form.date')"
             :error-messages="dateError"
           />
-          <v-text-field
-            v-model="time"
-            type="time"
-            required
-            :label="$t('pages.tasks.treatment.time')"
-            :error-messages="timeError"
-          />
           <template v-if="type === 'treatment'">
             <v-text-field
               v-model="product"
@@ -196,13 +159,6 @@ async function save() {
               "
             />
           </template>
-          <v-textarea
-            v-model="note"
-            :label="$t('pages.history.note')"
-            rows="2"
-            auto-grow
-            hide-details
-          />
         </v-card-text>
         <v-card-actions>
           <v-spacer />

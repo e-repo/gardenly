@@ -14,12 +14,12 @@ import { VSelect, VInfiniteScroll } from 'vuetify/components';
 import { ru as vuetifyRu } from 'vuetify/locale';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type {
-  CareEventsPage,
+  CareRecordsPage,
   GardenRepository,
   PlantsPage,
 } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
-import CareEventDialog from '~/modules/care-history/components/CareEventDialog.vue';
+import CareRecordDialog from '~/modules/care-history/components/CareRecordDialog.vue';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 import CareHistoryCard from '~/modules/care-history/components/CareHistoryCard.vue';
 
@@ -60,7 +60,7 @@ async function mountHistory(repository: GardenRepository, plotId = 'dacha') {
 }
 
 describe('Care history', () => {
-  it('renders the plot timeline in local time and keeps events for deleted plants', async () => {
+  it('renders the plot timeline in local time and keeps records for deleted plants', async () => {
     const repo = new MockGardenRepository();
     await repo.deletePlant('cherry-molodezhnaya');
     const wrapper = await mountHistory(repo);
@@ -71,15 +71,32 @@ describe('Care history', () => {
     expect(rows[0]).toContain('Посадка недоступна');
     expect(rows[1]).toContain('Яблоня Антоновка');
     expect(rows[1]).toContain('Скор · 2 мл на 10 л воды');
-    expect(rows[2]).toContain('Ручная запись');
+    expect(rows[0]).not.toContain('Моя задача');
+    expect(rows[1]).not.toContain('Моя задача');
+    expect(rows[2]).toContain('Моя задача');
+    expect(rows[2]).not.toMatch(/\d{2}:\d{2}/);
   });
-  it('shows empty history for a plot without events', async () => {
+  it('keeps the user task title and tag without enabling manual editing', async () => {
+    const repo = new MockGardenRepository();
+    const task = await repo.createTask({
+      plotId: 'home',
+      title: 'Подвязать малину',
+      date: '2026-04-04',
+    });
+    await repo.completeTask(task.id, { performedAt: '2026-04-05T07:45:00Z' });
+    const wrapper = await mountHistory(repo, 'home');
+    const row = wrapper.get('[role="listitem"]');
+    expect(row.text()).toContain(task.title);
+    expect(row.text()).toContain('Моя задача');
+    expect(row.text()).not.toContain('Редактировать');
+  });
+  it('shows empty history for a plot without records', async () => {
     const wrapper = await mountHistory(new MockGardenRepository(), 'home');
     expect(wrapper.text()).toContain('Здесь пока нет работ');
   });
   it('retries a failed first page in context', async () => {
     const repo = new MockGardenRepository();
-    vi.spyOn(repo, 'getCareEventsPage').mockRejectedValueOnce(new Error());
+    vi.spyOn(repo, 'getCareRecordsPage').mockRejectedValueOnce(new Error());
     const wrapper = await mountHistory(repo);
     expect(wrapper.get('[role="alert"]').text()).toBe(
       'Не удалось загрузить историю ухода.',
@@ -111,7 +128,7 @@ describe('History filters', () => {
   it('combines a plant from a later page with a single day and clears the period independently', async () => {
     vi.setSystemTime(new Date('2026-04-25T10:00:00Z'));
     const repo = new MockGardenRepository();
-    const read = vi.spyOn(repo, 'getCareEventsPage');
+    const read = vi.spyOn(repo, 'getCareRecordsPage');
     const wrapper = await mountHistory(repo);
     const select = wrapper.getComponent(VSelect);
     expect(select.props('items')).toContainEqual({
@@ -144,7 +161,7 @@ describe('History filters', () => {
   it('starts a new history without the previous filters', async () => {
     vi.setSystemTime(new Date('2026-04-25T10:00:00Z'));
     const repo = new MockGardenRepository();
-    const read = vi.spyOn(repo, 'getCareEventsPage');
+    const read = vi.spyOn(repo, 'getCareRecordsPage');
     const previous = await mountHistory(repo);
     previous
       .getComponent(VSelect)
@@ -167,14 +184,13 @@ describe('History pagination', () => {
   async function pagedHistory() {
     const repo = new MockGardenRepository();
     for (let i = 0; i < 11; i++) {
-      await repo.createCareEvent('dacha', {
+      await repo.createCareRecord('dacha', {
         type: 'watering',
         plantId: 'apple-antonovka',
-        performedAt: '2025-03-01T10:00:00Z',
-        note: String(i),
+        performedDate: '2025-03-01',
       });
     }
-    const read = vi.spyOn(repo, 'getCareEventsPage');
+    const read = vi.spyOn(repo, 'getCareRecordsPage');
     const wrapper = await mountHistory(repo);
     wrapper
       .getComponent(VSelect)
@@ -203,7 +219,7 @@ describe('History pagination', () => {
   });
   it('discards a late continuation after a filter change', async () => {
     const { read, wrapper } = await pagedHistory();
-    const late = Promise.withResolvers<CareEventsPage>();
+    const late = Promise.withResolvers<CareRecordsPage>();
     read.mockReturnValueOnce(late.promise);
     wrapper
       .getComponent(VInfiniteScroll)
@@ -214,7 +230,7 @@ describe('History pagination', () => {
     await flushPromises();
     expect(read.mock.lastCall?.[1]?.pageToken).toBeUndefined();
     late.resolve({
-      events: await new MockGardenRepository().getCareEvents('dacha'),
+      records: await new MockGardenRepository().getCareRecords('dacha'),
     });
     await flushPromises();
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(1);
@@ -222,10 +238,10 @@ describe('History pagination', () => {
   });
   it('isolates pending plant and history requests across plots', async () => {
     const repo = new MockGardenRepository();
-    const first = Promise.withResolvers<CareEventsPage>();
+    const first = Promise.withResolvers<CareRecordsPage>();
     const plants = Promise.withResolvers<PlantsPage>();
     const read = vi
-      .spyOn(repo, 'getCareEventsPage')
+      .spyOn(repo, 'getCareRecordsPage')
       .mockReturnValueOnce(first.promise);
     vi.spyOn(repo, 'getPlantsByPlotCategory').mockReturnValueOnce(
       plants.promise,
@@ -236,7 +252,7 @@ describe('History pagination', () => {
     expect(read.mock.lastCall?.[0]).toBe('home');
     expect(read.mock.lastCall?.[1]?.pageToken).toBeUndefined();
     plants.resolve(await repo.getPlantsByPlotCategory('dacha', 'fruit-berry'));
-    first.resolve({ events: await repo.getCareEvents('dacha') });
+    first.resolve({ records: await repo.getCareRecords('dacha') });
     await flushPromises();
     expect(wrapper.getComponent(VSelect).props('items')).toHaveLength(1);
     expect(wrapper.text()).toContain('Здесь пока нет работ');
@@ -253,13 +269,13 @@ async function openForm(wrapper: HistoryWrapper, action = 'Записать ра
 }
 
 describe('Manual care form', () => {
-  it('requires a work type, rejects future or invalid times and requires both treatment fields', async () => {
+  it('requires a work type, rejects future or invalid dates and requires both treatment fields', async () => {
     vi.setSystemTime(new Date('2026-04-25T10:00:00Z'));
     const repo = new MockGardenRepository();
-    const create = vi.spyOn(repo, 'createCareEvent');
+    const create = vi.spyOn(repo, 'createCareRecord');
     const wrapper = await mountHistory(repo);
     const form = await openForm(wrapper);
-    const editor = wrapper.getComponent(CareEventDialog);
+    const editor = wrapper.getComponent(CareRecordDialog);
     const date = editor.getComponent<ComponentPublicInstance>({
       name: 'CalendarDateField',
     });
@@ -274,9 +290,7 @@ describe('Manual care form', () => {
     expect(form.text()).toContain('Укажите препарат');
     expect(form.text()).toContain('Укажите дозировку');
     date.vm.$emit('update:modelValue', '2026-04-25');
-    await form.get('input[type="time"]').setValue('13:01');
-    await form.trigger('submit');
-    expect(form.text()).toContain('Время работы ещё не наступило');
+    expect(form.find('input[type="time"],textarea').exists()).toBe(false);
     expect(create).not.toHaveBeenCalled();
     editor.getComponent(VSelect).vm.$emit('update:modelValue', 'pruning');
     await flushPromises();
@@ -287,7 +301,7 @@ describe('Manual care form', () => {
     vi.setSystemTime(new Date('2026-04-25T10:00:00Z'));
     const repo = new MockGardenRepository();
     const create = vi
-      .spyOn(repo, 'createCareEvent')
+      .spyOn(repo, 'createCareRecord')
       .mockRejectedValueOnce(new Error());
     const wrapper = await mountHistory(repo);
     wrapper
@@ -296,21 +310,24 @@ describe('Manual care form', () => {
     await applyDay(wrapper);
     const form = await openForm(wrapper);
     wrapper
-      .getComponent(CareEventDialog)
+      .getComponent(CareRecordDialog)
       .getComponent(VSelect)
       .vm.$emit('update:modelValue', 'watering');
-    await form.get('textarea').setValue('После пересадки');
     await form.trigger('submit');
     await flushPromises();
     expect(useErrorNotificationsStore().currentNotification?.messageKey).toBe(
-      'notifications.errors.saveCareEvent',
+      'notifications.errors.saveCareRecord',
     );
-    expect(form.get('textarea').element.value).toBe('После пересадки');
     expect(form.text()).toContain('Полив');
     await form.trigger('submit');
     await flushPromises();
     expect(create).toHaveBeenCalledTimes(2);
-    expect(wrapper.text()).toContain('После пересадки');
+    expect(wrapper.text()).toContain('Полив');
+    expect(create).toHaveBeenLastCalledWith('dacha', {
+      type: 'watering',
+      performedDate: '2026-04-25',
+      plantId: undefined,
+    });
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(4);
     expect(
       new DOMWrapper(document.body).find('[role="dialog"] form').exists(),
@@ -321,7 +338,7 @@ describe('Manual care form', () => {
   it('only offers edits for confirmed manual records and preloads treatment values', async () => {
     vi.setSystemTime(new Date('2026-05-25T10:00:00Z'));
     const repo = new MockGardenRepository();
-    const update = vi.spyOn(repo, 'updateCareEvent');
+    const update = vi.spyOn(repo, 'updateCareRecord');
     const wrapper = await mountHistory(repo);
     expect(
       wrapper
@@ -331,14 +348,9 @@ describe('Manual care form', () => {
     const form = await openForm(wrapper, 'Редактировать');
     expect(form.text()).toContain('Обработка');
     expect(form.findAll('input').map((field) => field.element.value)).toEqual(
-      expect.arrayContaining([
-        '05.04.2026',
-        '12:15',
-        'Скор',
-        '2 мл на 10 л воды',
-      ]),
+      expect.arrayContaining(['05.04.2026', 'Скор', '2 мл на 10 л воды']),
     );
-    expect(form.get('textarea').element.value).toContain('Ручная запись');
+    expect(form.find('input[type="time"],textarea').exists()).toBe(false);
     wrapper
       .getComponent<ComponentPublicInstance>({ name: 'CalendarDateField' })
       .vm.$emit('update:modelValue', '2026-05-20');
@@ -346,45 +358,48 @@ describe('Manual care form', () => {
     await flushPromises();
     expect(update).toHaveBeenCalledWith(
       'dacha-manual-treatment-2026-04-05',
-      expect.objectContaining({ performedAt: '2026-05-20T09:15:00Z' }),
+      expect.objectContaining({ performedDate: '2026-05-20' }),
     );
-    expect(wrapper.get('[role="listitem"]').text()).toContain('Ручная запись');
+    expect(wrapper.get('[role="listitem"]').text()).toContain('Моя задача');
   });
 
-  it('preserves a deleted plant link and exact instant when retrying a note edit', async () => {
+  it('preserves a deleted plant link and date when retrying a type edit', async () => {
     vi.setSystemTime(new Date('2026-05-25T10:00:00Z'));
     const repo = new MockGardenRepository();
-    const event = await repo.createCareEvent('dacha', {
+    const record = await repo.createCareRecord('dacha', {
       type: 'pruning',
       plantId: 'apple-antonovka',
-      performedAt: '2026-05-21T08:13:52Z',
+      performedDate: '2026-05-21',
     });
     await repo.deletePlant('apple-antonovka');
-    vi.spyOn(repo, 'updateCareEvent').mockRejectedValueOnce(new Error());
+    vi.spyOn(repo, 'updateCareRecord').mockRejectedValueOnce(new Error());
     const wrapper = await mountHistory(repo);
     const form = await openForm(wrapper, 'Редактировать');
     expect(form.text()).toContain('Посадка недоступна');
-    await form.get('textarea').setValue('Заметка');
+    wrapper
+      .getComponent(CareRecordDialog)
+      .getComponent(VSelect)
+      .vm.$emit('update:modelValue', 'watering');
     await form.trigger('submit');
     await flushPromises();
-    expect(form.get('textarea').element.value).toBe('Заметка');
-    expect(wrapper.get('[role="listitem"]').text()).not.toContain('Заметка');
+    expect(form.text()).toContain('Полив');
+    expect(wrapper.get('[role="listitem"]').text()).not.toContain('Полив');
     await form.trigger('submit');
     await flushPromises();
-    expect((await repo.getCareEvents('dacha'))[0]).toEqual({
-      ...event,
-      note: 'Заметка',
+    expect((await repo.getCareRecords('dacha'))[0]).toEqual({
+      ...record,
+      type: 'watering',
     });
-    expect(wrapper.get('[role="listitem"]').text()).toContain('Заметка');
+    expect(wrapper.get('[role="listitem"]').text()).toContain('Полив');
   });
 
   it('retains the plant filter when only the new date is outside the period', async () => {
     vi.setSystemTime(new Date('2026-04-25T10:00:00Z'));
     const repo = new MockGardenRepository();
-    await repo.createCareEvent('dacha', {
+    await repo.createCareRecord('dacha', {
       type: 'pruning',
       plantId: 'apple-antonovka',
-      performedAt: '2026-04-20T09:00:00Z',
+      performedDate: '2026-04-20',
     });
     const wrapper = await mountHistory(repo);
     wrapper

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { localCalendarDate } from '~/domain/calendar';
-import type { CareEvent, CarePeriod, Plot } from '~/domain/garden';
+import type { CareRecord, CarePeriod, Plot } from '~/domain/garden';
 import { loadPlantOptions } from '../plant-options';
-import { useCareEvents } from '../use-care-events';
-import CareEventDialog from './CareEventDialog.vue';
+import { useCareRecords } from '../use-care-records';
+import CareRecordDialog from './CareRecordDialog.vue';
 import CarePeriodField from './CarePeriodField.vue';
 import CareTimeline from './CareTimeline.vue';
 
@@ -13,13 +12,13 @@ const { t } = useI18n();
 const period = shallowRef<CarePeriod>();
 const plantId = shallowRef<string | null>(null);
 const plants = shallowRef<Map<string, string>>();
-const dialog = shallowRef<{ event?: CareEvent }>();
+const dialog = shallowRef<{ record?: CareRecord }>();
 const plantError = shallowRef(false);
 const options = computed(() => [
   { title: t('pages.history.allPlants'), value: null },
   ...Array.from(plants.value ?? [], ([value, title]) => ({ value, title })),
 ]);
-const { page, failed, reload, loadMore } = useCareEvents(
+const { page, failed, reload, loadMore } = useCareRecords(
   repository,
   props.plot.id,
   plantId,
@@ -37,14 +36,11 @@ function retry() {
   if (plantError.value) void loadPlants();
   if (failed.value) reload();
 }
-function saved(event: CareEvent) {
+function saved(record: CareRecord) {
   dialog.value = undefined;
-  if (plantId.value && plantId.value !== event.plantId) plantId.value = null;
+  if (plantId.value && plantId.value !== record.plantId) plantId.value = null;
   if (period.value) {
-    const day = localCalendarDate(
-      new Date(event.performedAt),
-      props.plot.location.timezone,
-    );
+    const day = record.performedDate;
     if (day < period.value.start || day > period.value.end)
       period.value = undefined;
   }
@@ -83,9 +79,9 @@ onMounted(loadPlants);
       >
         {{ $t('pages.history.add') }}
       </v-btn>
-      <CareEventDialog
+      <CareRecordDialog
         v-if="dialog && plants"
-        :event="dialog.event"
+        :record="dialog.record"
         :plot="plot"
         :plants="plants"
         @saved="saved"
@@ -100,7 +96,7 @@ onMounted(loadPlants);
       <p v-else-if="!page || !plants" role="status">
         {{ $t('pages.history.loading') }}
       </p>
-      <p v-else-if="!page.events.length">
+      <p v-else-if="!page.records.length">
         {{
           plantId || period
             ? $t('pages.history.noMatches')
@@ -109,10 +105,10 @@ onMounted(loadPlants);
       </p>
       <CareTimeline
         v-else
-        :events="page.events"
+        :records="page.records"
         :plants="plants"
         :time-zone="plot.location.timezone"
-        @edit="dialog = { event: $event }"
+        @edit="dialog = { record: $event }"
       />
       <v-infinite-scroll
         v-if="plants && page?.nextPageToken"
