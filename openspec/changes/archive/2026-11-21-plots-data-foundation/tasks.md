@@ -2,12 +2,12 @@
 
 ## 1. Предметная модель и mock-набор
 
-- [x] 1.1 Добавить `Plot`, `CareWorkType` и `CareEvent`, включить `transplanting`, сделать `Plant.plotId` обязательным и подготовить mock-файлы участков, посадок, погоды и истории из `design.md`. Обновить существующие ожидания тестов с учётом `plotId`. Проверка: `npm run typecheck` и существующие unit-тесты проходят, все посадки относятся к даче, дом остаётся без посадок, а mock-обработка содержит фактические время, препарат и дозировку.
+- [x] 1.1 Добавить `Plot`, `CareWorkType` и `CareRecord`, включить `transplanting`, сделать `Plant.plotId` обязательным и подготовить mock-файлы участков, посадок, погоды и истории из `design.md`. Обновить существующие ожидания тестов с учётом `plotId`. Проверка: `npm run typecheck` и существующие unit-тесты проходят, все посадки относятся к даче, дом остаётся без посадок, а mock-обработка содержит фактические время, препарат и дозировку.
 
 ## 2. Read-only контракт участков
 
-- [x] 2.1 Реализовать `getPlots()`, `getPlantsByPlot()`, `getCurrentWeather()` и `getCareEvents()` в `MockGardenRepository`. Добавить unit-тесты состава участков, фильтрации и пустого участка, погоды и неизвестного id, порядка и содержимого истории, ручного события и независимости snapshots. Проверка: новые и существующие тесты проходят, typecheck успешен, UI не импортирует `data/` напрямую.
-- [x] 2.2 Удалить legacy-контракт: методы `getPlants()`, `getTodayTasks()`, `getTasksByPlant()`, `getTodayWeather()` и `getSettings()`, типы `Task` и `Settings`, файлы `mock/tasks.json` и `mock/settings.json` и связанные тесты и вспомогательный код. `getPlant()` и `getCultures()` сохраняются; `CareEvent.taskId` остаётся необязательной строкой. Проверка: поиск не находит обращений к удалённым символам и файлам, оставшиеся тесты и `npm run typecheck` проходят.
+- [x] 2.1 Реализовать `getPlots()`, `getPlantsByPlot()`, `getCurrentWeather()` и `getCareRecords()` в `MockGardenRepository`. Добавить unit-тесты состава участков, фильтрации и пустого участка, погоды и неизвестного id, порядка и содержимого истории, ручной записи и независимости snapshots. Проверка: новые и существующие тесты проходят, typecheck успешен, UI не импортирует `data/` напрямую.
+- [x] 2.2 Удалить legacy-контракт: методы `getPlants()`, `getTodayTasks()`, `getTasksByPlant()`, `getTodayWeather()` и `getSettings()`, типы `Task` и `Settings`, файлы `mock/tasks.json` и `mock/settings.json` и связанные тесты и вспомогательный код. `getPlant()` и `getCultures()` сохраняются; `CareRecord.taskId` остаётся необязательной строкой. Проверка: поиск не находит обращений к удалённым символам и файлам, оставшиеся тесты и `npm run typecheck` проходят.
 
 ## 3. Интеграционная проверка
 

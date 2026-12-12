@@ -3,7 +3,7 @@
 ## 1. Контракт и mock-удаление
 
 - [x] 1.1 Убедиться, что `edit-plant` завершён и заархивирован, а форма редактирования посадки доступна; проверить отсутствие `edit-plant` в `openspec list` и существование маршрута `/plots/:plotId/plants/:plantId/edit`.
-- [x] 1.2 Добавить `deletePlant` в `GardenRepository` и `MockGardenRepository`; проверить repository-тестами исчезновение из `getPlant` и страниц, уменьшение и удаление сводки, изоляцию других данных, ошибку неизвестного и повторного удаления, сохранение `CareEvent` и независимость поведения от soft delete через `npm run test -- MockGardenRepository.spec.ts`.
+- [x] 1.2 Добавить `deletePlant` в `GardenRepository` и `MockGardenRepository`; проверить repository-тестами исчезновение из `getPlant` и страниц, уменьшение и удаление сводки, изоляцию других данных, ошибку неизвестного и повторного удаления, сохранение `CareRecord` и независимость поведения от soft delete через `npm run test -- MockGardenRepository.spec.ts`.
 
 ## 2. Store деталей
 
