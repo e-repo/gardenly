@@ -6,21 +6,24 @@ type TaskTemplate = Pick<Task, 'id' | 'title' | 'type' | 'plantId'> & {
 };
 
 const demoRows = [
-  { day: '21', title: 'Проверить опоры у яблонь' },
-  { day: '23', title: 'Осмотреть кусты смородины' },
-  { day: '25', title: 'Проверить влажность почвы у роз' },
-  { day: '27', title: 'Осмотреть кроны груш' },
+  'Подготовить опоры для яблонь',
+  'Подвязать молодые груши',
+  'Обновить этикетки смородины',
+  'Замульчировать приствольные круги',
+  'Прополоть розарий',
+  'Заменить повреждённые капельницы',
+  'Обновить подвязки малины',
 ] as const;
 
-const dachaDemoTasks = Array.from({ length: 106 }, (_, index): TaskTemplate => {
-  const row = demoRows[index % demoRows.length] ?? demoRows[0];
+const dachaDemoTasks = Array.from({ length: 105 }, (_, index): TaskTemplate => {
+  const title = demoRows[index % demoRows.length] ?? demoRows[0];
   const number = index + 1;
 
   return {
     id: `system-dacha-demo-${String(number).padStart(3, '0')}`,
-    title: `${row.title} — зона ${String(Math.floor(index / demoRows.length) + 1)}`,
-    day: row.day,
-    type: 'inspection',
+    title: `${title} — ряд ${String((index % 15) + 1)}`,
+    day: String(21 + Math.floor(index / 15)),
+    type: 'other',
   };
 });
 
@@ -51,6 +54,12 @@ const templatesByPlot: Record<string, TaskTemplate[] | undefined> = {
       title: 'Обработка яблони',
       type: 'treatment',
       plantId: 'apple-antonovka',
+    },
+    {
+      id: 'system-first-treatment',
+      day: '27',
+      title: 'Первичная обработка груш',
+      type: 'treatment',
     },
     ...dachaDemoTasks,
   ],

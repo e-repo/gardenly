@@ -36,7 +36,10 @@ describe('Monthly task repository', () => {
     ]);
     await expect(
       repository.getMonthlyTasks('dacha', '2026-04'),
-    ).resolves.toEqual({ tasks: [], progress: { total: 0, completed: 0 } });
+    ).resolves.toMatchObject({
+      tasks: [],
+      progress: { total: 0, completed: 0 },
+    });
     const userTask = await repository.createTask({
       plotId: 'home',
       title: 'My work',
@@ -44,7 +47,7 @@ describe('Monthly task repository', () => {
     });
     await expect(
       repository.getMonthlyTasks('home', '2026-05'),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       tasks: [...home.tasks, userTask],
       progress: { total: 2, completed: 0 },
     });
@@ -75,7 +78,8 @@ describe('Monthly task repository', () => {
     const oversized = await repository.getMonthlyTasks('dacha', '2026-05', {
       pageSize: 500,
     });
-    expect(oversized).toEqual(first);
+    expect(oversized.tasks).toEqual(first.tasks);
+    expect(oversized.nextPageToken).toBeTruthy();
   });
 
   it('includes completions from outside the requested page in the monthly totals', async () => {
@@ -199,25 +203,28 @@ describe('Monthly task repository', () => {
 
     await expect(
       repository.getMonthlyTasks('dacha', '2040-05'),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       tasks: [early, late],
       progress: { total: 2, completed: 0 },
     });
     await expect(
       repository.getMonthlyTasks('dacha', '2040-06'),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       tasks: [otherMonth],
       progress: { total: 1, completed: 0 },
     });
     await expect(
       repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       tasks: [otherPlot],
       progress: { total: 1, completed: 0 },
     });
     await expect(
       repository.getMonthlyTasks('missing', '2040-05'),
-    ).resolves.toEqual({ tasks: [], progress: { total: 0, completed: 0 } });
+    ).resolves.toMatchObject({
+      tasks: [],
+      progress: { total: 0, completed: 0 },
+    });
   });
 
   it('creates a trimmed user task and returns independent snapshots', async () => {
@@ -235,7 +242,7 @@ describe('Monthly task repository', () => {
       source: 'user',
       type: 'other',
     });
-    const expected = { ...created };
+    const expected = { ...created, isWeatherWindowOpen: false };
     created.title = 'Changed creation result';
     const { tasks } = await repository.getMonthlyTasks('home', '2040-02');
     expect(tasks).toEqual([expected]);
@@ -243,7 +250,7 @@ describe('Monthly task repository', () => {
     tasks.pop();
     await expect(
       repository.getMonthlyTasks('home', '2040-02'),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       tasks: [expected],
       progress: { total: 1, completed: 0 },
     });
@@ -270,7 +277,7 @@ describe('Monthly task repository', () => {
       ).rejects.toThrow();
       await expect(
         repository.getMonthlyTasks('dacha', '2040-05'),
-      ).resolves.toEqual({
+      ).resolves.toMatchObject({
         tasks: [existing],
         progress: { total: 1, completed: 0 },
       });
@@ -288,10 +295,16 @@ describe('Monthly task repository', () => {
     ).rejects.toThrow();
     await expect(
       repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toEqual({ tasks: [], progress: { total: 0, completed: 0 } });
+    ).resolves.toMatchObject({
+      tasks: [],
+      progress: { total: 0, completed: 0 },
+    });
     await expect(
       repository.getMonthlyTasks('missing', '2040-05'),
-    ).resolves.toEqual({ tasks: [], progress: { total: 0, completed: 0 } });
+    ).resolves.toMatchObject({
+      tasks: [],
+      progress: { total: 0, completed: 0 },
+    });
   });
 
   it('removes tasks when their plot is deleted', async () => {
@@ -304,6 +317,9 @@ describe('Monthly task repository', () => {
     await repository.deletePlot('home');
     await expect(
       repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toEqual({ tasks: [], progress: { total: 0, completed: 0 } });
+    ).resolves.toMatchObject({
+      tasks: [],
+      progress: { total: 0, completed: 0 },
+    });
   });
 });

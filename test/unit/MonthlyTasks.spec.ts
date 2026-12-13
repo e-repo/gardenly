@@ -140,6 +140,86 @@ afterEach(() => {
 });
 
 describe('Monthly tasks', () => {
+  it.each([100, 130])(
+    'continues a group of %i suggested tasks across pages with a single break',
+    async (count) => {
+      const repository = new MockGardenRepository(now);
+      const plan = await repository.getMonthlyTasks('dacha', '2026-05');
+      const [sample] = plan.tasks;
+      if (!sample) throw new Error('Missing example task');
+      const tasks = Array.from({ length: count + 1 }, (_, index) => ({
+        ...sample,
+        id: String(index),
+        isWeatherWindowOpen: index < count,
+        date: index < count ? '2026-05-27' : '2026-05-05',
+      }));
+      const progress = { total: tasks.length, completed: 0 };
+      const getPage = vi
+        .spyOn(repository, 'getMonthlyTasks')
+        .mockResolvedValueOnce({
+          ...plan,
+          progress,
+          tasks: tasks.slice(0, 100),
+          nextPageToken: 'more',
+        })
+        .mockResolvedValueOnce({
+          progress,
+          tasks: tasks.slice(100),
+          recommendationStatus: 'available',
+        });
+      const wrapper = await mountTasks(repository, 'dacha');
+      expect(getPage).toHaveBeenCalledTimes(1);
+      expect(wrapper.findAll('a.bg-deep-orange-lighten-3')).toHaveLength(100);
+      expect(wrapper.find('.monthly-plan__end').exists()).toBe(false);
+      const done = vi.fn();
+      wrapper
+        .getComponent(VInfiniteScroll)
+        .vm.$emit('load', { side: 'end', done });
+      await flushPromises();
+      expect(done).toHaveBeenCalledWith('empty');
+      expect(wrapper.findAll('a.bg-deep-orange-lighten-3')).toHaveLength(count);
+      expect(wrapper.text().match(/Подходящее время/g)).toHaveLength(1);
+      const items = wrapper.findAll('section [role="listitem"]');
+      expect(
+        items.filter((row) => row.classes('monthly-plan__start')),
+      ).toHaveLength(1);
+      expect(items[count - 1]?.classes('monthly-plan__end')).toBe(true);
+      expect(items[count]?.classes('monthly-plan__start')).toBe(true);
+      expect(items[count]?.get('time').text()).toBe('05.05');
+    },
+  );
+
+  it('refreshes order and recommendations after completing and undoing a suggested task', async () => {
+    const wrapper = await mountTasks(new MockGardenRepository(now), 'dacha');
+    const links = () => wrapper.findAll('section [role="listitem"] a');
+    expect(links()[0]?.text()).toContain('Осмотреть яблони');
+    await wrapper.vm.$router.push('/tasks/system-inspect-apples');
+    await flushPromises();
+    await wrapper.getComponent(TaskDetails).get('button').trigger('click');
+    await flushPromises();
+    expect(links()[0]?.text()).toContain('Проверить состояние роз');
+    expect(links()[2]?.text()).toContain('Осмотреть яблони');
+    expect(links()[2]?.classes('bg-deep-orange-lighten-3')).toBe(false);
+    expect(wrapper.getComponent(TaskDetails).text()).not.toContain(
+      'Подходящее время',
+    );
+    const undo = new DOMWrapper(document.body)
+      .findAll('button')
+      .find((button) => button.text() === 'Отменить');
+    if (!undo) throw new Error('Missing undo action');
+    await undo.trigger('click');
+    await flushPromises();
+    expect(links()[0]?.text()).toContain('Осмотреть яблони');
+    expect(links()[0]?.classes('bg-deep-orange-lighten-3')).toBe(true);
+    expect(wrapper.getComponent(TaskDetails).text()).toContain(
+      'Подходящее время',
+    );
+    await wrapper.setProps({ requestedPlotId: 'home' });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Сейчас нет подходящих работ по погоде.');
+    expect(links()[0]?.classes('bg-deep-orange-lighten-3')).toBe(false);
+  });
+
   it('shows progress for the whole month before loading the remaining tasks', async () => {
     const repository = new MockGardenRepository(now);
     const late = await repository.createTask({
@@ -312,9 +392,7 @@ describe('Monthly tasks', () => {
       '1',
     );
     expect(wrapper.text()).toMatch(/100\s*%/);
-    expect(readPlan).toHaveBeenLastCalledWith('home', '2026-05', {
-      pageSize: 1,
-    });
+    expect(readPlan).toHaveBeenLastCalledWith('home', '2026-05');
     const [record] = await repository.getCareRecords('home');
     const body = new DOMWrapper(document.body);
     expect(body.text()).toContain(`Задача «${title}» выполнена`);
@@ -365,7 +443,6 @@ describe('Monthly tasks', () => {
   it('retries a failed progress refresh without replacing the loaded plan', async () => {
     const repository = new MockGardenRepository(now);
     const wrapper = await mountTasks(repository, 'dacha');
-    const pagination = wrapper.get('.monthly-plan__pagination').element;
     const readPlan = vi
       .spyOn(repository, 'getMonthlyTasks')
       .mockRejectedValueOnce(new Error('Progress unavailable'));
@@ -376,18 +453,16 @@ describe('Monthly tasks', () => {
 
     expect(wrapper.find(progressIndicator).exists()).toBe(false);
     const alert = wrapper.get('section [role="alert"]');
-    expect(alert.text()).toBe('Не удалось обновить прогресс месячного плана.');
+    expect(alert.text()).toBe('Не удалось обновить месячный план.');
     expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(100);
     await wrapper.get('section button:not([aria-label])').trigger('click');
     await flushPromises();
 
-    expect(readPlan).toHaveBeenLastCalledWith('dacha', '2026-05', {
-      pageSize: 1,
-    });
+    expect(readPlan).toHaveBeenLastCalledWith('dacha', '2026-05');
     expect(wrapper.get(progressIndicator).attributes('aria-valuetext')).toBe(
       'Выполнено 1 из 110',
     );
-    expect(wrapper.get('.monthly-plan__pagination').element).toBe(pagination);
+    expect(wrapper.find('.monthly-plan__pagination').exists()).toBe(true);
   });
 
   it('allows a completion retry and keeps the undo action available after a failure', async () => {
@@ -457,6 +532,8 @@ describe('Monthly tasks', () => {
       header.get('h1').attributes('id'),
     );
     expect(details.get('section').text()).toContain('Осмотрите ствол');
+    expect(details.text()).toContain('Сейчас по прогнозу без осадков');
+    expect(details.text()).toContain('по времени участка');
     expect(details.get('section').text()).not.toContain('Яблоня Антоновка');
     const back = header.get('a[href="/tasks?plotId=dacha"]');
     expect(back.attributes('aria-label')).toBe('К списку задач');
@@ -720,7 +797,7 @@ describe('Monthly tasks', () => {
     expect(dialog.text()).toContain('Укажите корректную дату.');
   });
 
-  it('shows a global error, retries the draft and updates the selected plan in date order', async () => {
+  it('shows a global error, retries the draft and updates the selected plan in recommendation order', async () => {
     const repository = new MockGardenRepository(now);
     const createTask = vi
       .spyOn(repository, 'createTask')
@@ -752,24 +829,23 @@ describe('Monthly tasks', () => {
       title: 'Подготовить садовый инструмент',
       date: '2026-05-10',
     });
-    expect(readPlan).toHaveBeenLastCalledWith('dacha', '2026-05', {
-      pageSize: 1,
-    });
+    expect(readPlan).toHaveBeenLastCalledWith('dacha', '2026-05');
     expect(wrapper.get(progressIndicator).attributes('aria-valuemax')).toBe(
       '111',
     );
     expect(
       wrapper
         .findAll('section [role="listitem"]')
-        .slice(0, 4)
+        .slice(0, 5)
         .map((row) => [
           row.get('time').attributes('datetime'),
           row.get('a .text-body-1').text(),
         ]),
     ).toEqual([
       ['2026-05-05', 'Осмотреть яблони'],
-      ['2026-05-10', 'Подготовить садовый инструмент'],
       ['2026-05-12', 'Проверить состояние роз'],
+      ['2026-05-27', 'Первичная обработка груш'],
+      ['2026-05-10', 'Подготовить садовый инструмент'],
       ['2026-05-19', 'Санитарная обрезка смородины'],
     ]);
     await wrapper.setProps({ requestedPlotId: 'home' });
@@ -790,16 +866,8 @@ describe('Monthly tasks', () => {
     await dialog.get('form').trigger('submit');
     await flushPromises();
 
-    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(101);
-    expect(wrapper.text()).toContain(title);
-    const done = vi.fn();
-    wrapper
-      .getComponent(VInfiniteScroll)
-      .vm.$emit('load', { side: 'end', done });
-    await flushPromises();
-
     const rows = wrapper.findAll('section [role="listitem"]');
-    expect(done).toHaveBeenCalledWith('empty');
+    expect(wrapper.findComponent(VInfiniteScroll).exists()).toBe(false);
     expect(rows).toHaveLength(111);
     expect(
       rows.filter((row) => row.get('a span.d-block').text() === title),

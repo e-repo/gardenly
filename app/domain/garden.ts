@@ -100,7 +100,16 @@ export interface Task {
   plantId?: string;
 }
 
+export interface TaskWeatherWindow {
+  start: string;
+  end: string;
+  reason: 'dryInspection' | 'initialTreatment';
+}
+
+export type RecommendationStatus = 'available' | 'none' | 'unavailable';
+
 export interface TaskDetails {
+  weatherWindow?: TaskWeatherWindow;
   task: Task;
   instruction?: string;
   target?: string;
@@ -124,6 +133,7 @@ export interface NewTaskInput {
 }
 
 export interface MonthlyTask extends Task {
+  isWeatherWindowOpen: boolean;
   target?: string;
 }
 
@@ -133,6 +143,7 @@ export interface MonthlyPlanProgress {
 }
 
 export interface MonthlyTasksPage {
+  recommendationStatus: RecommendationStatus;
   tasks: MonthlyTask[];
   progress: MonthlyPlanProgress;
   nextPageToken?: string;

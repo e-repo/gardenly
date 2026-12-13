@@ -331,3 +331,86 @@ test.describe('Monthly plan viewed from another time zone', () => {
     ).toHaveCount(0);
   });
 });
+
+test('shows one weather-prioritized plan and opens the reason in plot time at 390 px', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(now);
+  await page.goto('/tasks?plotId=dacha');
+  const plan = page.getByRole('region', { name: 'Задачи на май' });
+  await expect(plan).toHaveCount(1);
+  const links = plan.getByRole('link');
+  await expect(links).toHaveCount(100);
+  await expect(
+    plan.getByRole('heading', { name: 'Подходящее время' }),
+  ).toHaveCount(1);
+  await expect(links.nth(2)).toContainText('Первичная обработка груш');
+  await expect(links.nth(2)).toHaveCSS(
+    'background-color',
+    'rgb(255, 171, 145)',
+  );
+  await expect(links.nth(3)).toContainText('Санитарная обрезка смородины');
+  await expect(links.nth(3)).not.toHaveCSS(
+    'background-color',
+    'rgb(255, 171, 145)',
+  );
+  await links.nth(99).scrollIntoViewIfNeeded();
+  await expect(links).toHaveCount(110);
+  await expect(links.nth(2)).toContainText('27.05');
+  await expect(links.nth(3)).toContainText('19.05');
+  await links.nth(2).tap();
+  await expect(page.getByText(/Для учебного препарата «Демо-А»/)).toBeVisible();
+  await expect(
+    page.getByText(/1 мая.*00:00.*03:00.*по времени участка/),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'К списку задач' }).tap();
+  await plan.getByRole('button', { name: 'Добавить задачу' }).tap();
+  const dialog = page.getByRole('dialog', { name: 'Добавить задачу' });
+  await dialog.getByLabel('Название', { exact: true }).fill('Починить калитку');
+  await dialog.getByRole('button', { name: 'Сохранить', exact: true }).tap();
+  await expect(links.nth(3)).toContainText('Починить калитку');
+  await expect(links.nth(2)).toContainText('Первичная обработка груш');
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+
+test('keeps the plan and retries an unavailable forecast at 390 px', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(now);
+  await page.goto('/tasks?plotId=home');
+  await expect(
+    page.getByText('Сейчас нет подходящих работ по погоде.'),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    const repository =
+      document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
+        .$gardenRepository;
+    if (!repository) throw new Error('Missing repository');
+    const read = repository.getMonthlyTasks.bind(repository);
+    repository.getMonthlyTasks = async (plot, month, options) => {
+      repository.getMonthlyTasks = read;
+      const result = await read(plot, month, options);
+      return {
+        ...result,
+        recommendationStatus: 'unavailable',
+        tasks: result.tasks.map((task) => ({
+          ...task,
+          isWeatherWindowOpen: false,
+        })),
+      };
+    };
+  });
+  await page.getByRole('button', { name: 'Дача', exact: true }).tap();
+  await expect(
+    page.getByText('Прогноз для рекомендаций пока недоступен.'),
+  ).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveCount(100);
+  await expect(page.getByText('Подходящее время')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Повторить', exact: true }).tap();
+  await expect(page.getByText('Подходящее время')).toBeVisible();
+  await expect(
+    page.getByText('Прогноз для рекомендаций пока недоступен.'),
+  ).toHaveCount(0);
+});

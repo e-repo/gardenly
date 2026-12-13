@@ -39,6 +39,14 @@ import {
   isUtcInstant,
   utcInstant,
 } from '~/domain/calendar';
+import { treatmentTimeToUtc } from '~/shared/local-treatment-time';
+import {
+  prepareForecast,
+  evaluateForecast,
+  taskWindow,
+  type ForecastInterval,
+  type ReadForecast,
+} from './mock/task-forecast';
 import { compareTaskOrder } from '~/domain/task-order';
 import careRecordsData from './mock/care-records.json';
 import culturesData from './mock/cultures.json';
@@ -263,13 +271,23 @@ export class MockGardenRepository implements GardenRepository {
     { query: string; cursor: CareCursor }
   >();
   private readonly completionRecordByTaskId = new Map<string, string>();
-  private readonly taskByPageToken = new Map<string, Task>();
-  private readonly pageTokenByTaskId = new Map<string, string>();
+  private readonly planCursors = new Map<
+    string,
+    {
+      plotId: string;
+      month: string;
+      snapshot: MonthlyTasksPage;
+      offset: number;
+    }
+  >();
   private plotCounter = 0;
   private plantCounter = 0;
   private taskCounter = 0;
 
-  constructor(now = new Date()) {
+  constructor(
+    now = new Date(),
+    private readonly readForecast: ReadForecast = prepareForecast(now),
+  ) {
     this.tasks = createSystemTaskExamples(this.plots, now);
   }
 
@@ -332,6 +350,9 @@ export class MockGardenRepository implements GardenRepository {
     this.plots.splice(index, 1);
     this.plants = this.plants.filter((plant) => plant.plotId !== id);
     this.tasks = this.tasks.filter((task) => task.plotId !== id);
+    for (const [token, cursor] of this.planCursors) {
+      if (cursor.plotId === id) this.planCursors.delete(token);
+    }
     return Promise.resolve();
   }
 
@@ -615,68 +636,108 @@ export class MockGardenRepository implements GardenRepository {
     return result;
   }
 
+  private forecastFor(plotId: string) {
+    const plot = this.plots.find((candidate) => candidate.id === plotId);
+    const now = new Date();
+    const zone = plot?.location.timezone ?? 'UTC';
+    const month = localCalendarDate(now, zone).slice(0, 7);
+    const nextMonth = new Date(month + '-01T00:00:00Z');
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+    const end =
+      treatmentTimeToUtc(nextMonth.toISOString().slice(0, 10), '00:00', zone) ??
+      utcInstant(now);
+    let intervals: readonly ForecastInterval[];
+    try {
+      intervals = plot ? this.readForecast(plot) : [];
+    } catch {
+      intervals = [];
+    }
+    return { month, ...evaluateForecast(intervals, utcInstant(now), end) };
+  }
+
+  private planSnapshot(plotId: string, month: string): MonthlyTasksPage {
+    const forecast = this.forecastFor(plotId);
+    const tasks = this.tasks
+      .filter(
+        (task) => task.plotId === plotId && task.date.slice(0, 7) === month,
+      )
+      .map((task): MonthlyTask => ({
+        ...task,
+        isWeatherWindowOpen: Boolean(
+          taskWindow(task, forecast, forecast.month),
+        ),
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.isWeatherWindowOpen) - Number(a.isWeatherWindowOpen) ||
+          compareTaskOrder(a, b),
+      );
+    return {
+      tasks,
+      progress: {
+        total: tasks.length,
+        completed: tasks.filter((task) => task.status === 'completed').length,
+      },
+      recommendationStatus: !forecast.available
+        ? 'unavailable'
+        : tasks[0]?.isWeatherWindowOpen
+          ? 'available'
+          : 'none',
+    };
+  }
+
+  private monthlyPage(
+    plotId: string,
+    month: string,
+    snapshot: MonthlyTasksPage,
+    offset: number,
+    pageSize: number,
+  ): MonthlyTasksPage {
+    const end = offset + pageSize;
+    const labels = this.plantLabels(plotId);
+    const tasks = snapshot.tasks.slice(offset, end).map((task) => {
+      const target = task.plantId && labels.get(task.plantId);
+      return target ? { ...task, target } : task;
+    });
+    const result = { ...snapshot, tasks };
+    if (end < snapshot.tasks.length) {
+      // Limit retained snapshots in a long-lived mock session.
+      if (this.planCursors.size >= 100) {
+        const oldest = this.planCursors.keys().next().value;
+        if (oldest) this.planCursors.delete(oldest);
+      }
+      result.nextPageToken = crypto.randomUUID();
+      this.planCursors.set(result.nextPageToken, {
+        plotId,
+        month,
+        snapshot,
+        offset: end,
+      });
+    }
+    return structuredClone(result);
+  }
+
   getMonthlyTasks(
     plotId: string,
     month: string,
     page: MonthlyTasksPageRequest = {},
   ): Promise<MonthlyTasksPage> {
     const pageSize = normalizePageSize(page.pageSize);
-    if (pageSize === undefined) {
+    if (!pageSize)
       return Promise.reject(new Error('Некорректный размер страницы задач'));
+    if (!page.pageToken) {
+      const snapshot = this.planSnapshot(plotId, month);
+      return Promise.resolve(
+        this.monthlyPage(plotId, month, snapshot, 0, pageSize),
+      );
     }
-
-    const cursor = page.pageToken
-      ? this.taskByPageToken.get(page.pageToken)
-      : undefined;
-    if (
-      page.pageToken &&
-      (cursor?.plotId !== plotId || cursor.date.slice(0, 7) !== month)
-    ) {
+    const cursor = this.planCursors.get(page.pageToken);
+    if (cursor?.plotId !== plotId || cursor.month !== month) {
       return Promise.reject(new Error('Некорректный токен страницы задач'));
     }
-
-    const monthlyTasks = this.tasks.filter(
-      (task) => task.plotId === plotId && task.date.slice(0, 7) === month,
+    return Promise.resolve(
+      this.monthlyPage(plotId, month, cursor.snapshot, cursor.offset, pageSize),
     );
-    const tasks = monthlyTasks
-      .filter((task) => !cursor || compareTaskOrder(task, cursor) > 0)
-      .sort(compareTaskOrder);
-
-    const result: MonthlyTasksPage = {
-      progress: {
-        total: monthlyTasks.length,
-        completed: monthlyTasks.filter(({ status }) => status === 'completed')
-          .length,
-      },
-      tasks: this.tasksWithPlantLabels(plotId, tasks.slice(0, pageSize)),
-    };
-    const last = tasks[pageSize - 1];
-    if (tasks.length > pageSize && last) {
-      result.nextPageToken = this.pageTokenForTask(last);
-    }
-    return Promise.resolve(result);
-  }
-
-  private tasksWithPlantLabels(plotId: string, tasks: Task[]): MonthlyTask[] {
-    const page = structuredClone(tasks);
-    if (!page.some((task) => task.plantId)) return page;
-
-    const labels = this.plantLabels(plotId);
-    return page.map((task) => {
-      const target = task.plantId && labels.get(task.plantId);
-      return target ? { ...task, target } : task;
-    });
-  }
-
-  private pageTokenForTask(task: Task): string {
-    const existing = this.pageTokenByTaskId.get(task.id);
-    if (existing) {
-      return existing;
-    }
-    const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
-    this.pageTokenByTaskId.set(task.id, token);
-    this.taskByPageToken.set(token, task);
-    return token;
   }
 
   createTask(input: NewTaskInput): Promise<Task> {
@@ -710,8 +771,10 @@ export class MockGardenRepository implements GardenRepository {
       return Promise.resolve(null);
     }
 
+    const forecast = this.forecastFor(task.plotId);
     return Promise.resolve({
       task: structuredClone(task),
+      weatherWindow: taskWindow(task, forecast, forecast.month),
       instruction: taskInstructions.get(id),
       target: task.plantId
         ? this.plantLabels(task.plotId).get(task.plantId)

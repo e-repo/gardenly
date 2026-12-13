@@ -16,7 +16,11 @@ describe('Task details and completion repository', () => {
 
     const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05');
     const details = await repository.getTask(normalTaskId);
-    expect(tasks[0]).toEqual({ ...details?.task, target: details?.target });
+    expect(tasks[0]).toEqual({
+      ...details?.task,
+      isWeatherWindowOpen: Boolean(details?.weatherWindow),
+      target: details?.target,
+    });
     expect(details?.instruction).toContain('Осмотрите ствол');
     expect(details?.target).toContain('Антоновка');
     expect(details?.task.status).toBe('open');
@@ -117,6 +121,7 @@ describe('Task details and completion repository', () => {
     const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05');
     expect(tasks.find(({ id }) => id === normalTaskId)).toEqual({
       ...first.task,
+      isWeatherWindowOpen: false,
       target: 'Яблоня Антоновка · у забора',
     });
     expect((await repository.getTask(normalTaskId))?.task).toEqual(first.task);

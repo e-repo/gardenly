@@ -29,6 +29,31 @@ const taskContext = computed(() => {
     : plot.name;
 });
 
+const recommendation = computed(() => {
+  if (state.value.status !== 'ready') return;
+  const { details, plot } = state.value;
+  const window = details.weatherWindow;
+  if (!window || completion.status(details.task) !== 'open') return;
+  const formatter = new Intl.DateTimeFormat(locale.value, {
+    timeZone: plot.location.timezone,
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return {
+    range: formatter.formatRange(new Date(window.start), new Date(window.end)),
+    reason: window.reason,
+  };
+});
+
+watch(
+  () => completion.lastChangedTask,
+  (task) => {
+    if (task?.id === props.taskId && task.status === 'open') reload.value += 1;
+  },
+);
+
 const backLink = computed(() => ({
   path: '/tasks',
   query: state.value.status === 'ready' ? { plotId: state.value.plot.id } : {},
@@ -156,6 +181,21 @@ function markTask(): void {
               }}
             </dd>
           </dl>
+          <div v-if="recommendation" class="mt-4 pa-3 bg-deep-orange-lighten-3">
+            <h2 class="text-subtitle-1">
+              {{ $t('pages.tasks.recommendations.title') }}
+            </h2>
+            <p class="font-weight-medium mb-1">
+              {{
+                $t('pages.tasks.recommendations.period', {
+                  range: recommendation.range,
+                })
+              }}
+            </p>
+            <p>
+              {{ $t(`pages.tasks.recommendations.${recommendation.reason}`) }}
+            </p>
+          </div>
           <template v-if="state.details.instruction">
             <h2 class="text-subtitle-1 mt-5 mb-1">
               {{ $t('pages.tasks.details.instruction') }}

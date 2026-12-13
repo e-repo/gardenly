@@ -78,7 +78,7 @@ watch(
       @select="emit('selectPlot', $event)"
     />
 
-    <div class="d-flex flex-column ga-2 mb-5">
+    <div class="d-flex flex-column ga-2 mb-3">
       <p class="d-flex align-start ga-2">
         <v-icon icon="mdi-map-marker-outline" color="primary" />
         <span class="tasks-location">{{

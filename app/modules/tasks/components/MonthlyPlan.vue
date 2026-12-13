@@ -4,12 +4,10 @@ import { RouterLink } from 'vue-router';
 import { localCalendarDate } from '~/domain/calendar';
 import type {
   MonthlyPlanProgress,
-  MonthlyTask,
   MonthlyTasksPage,
   Plot,
   Task,
 } from '~/domain/garden';
-import { compareTaskOrder } from '~/domain/task-order';
 import { useTaskCompletionStore } from '../task-completion-store';
 import MonthlyProgress from './MonthlyProgress.vue';
 import TaskCreateDialog from './TaskCreateDialog.vue';
@@ -51,7 +49,13 @@ const plotDateHint = computed(() => {
   }).format(observedAt.value);
 });
 let activeRead: { plotId: string; month: string } | undefined;
-let latestProgressRead: symbol | undefined;
+let createdTaskId: string | undefined;
+const firstOrdinary = computed(() => {
+  const current = plan.value;
+  if (current.status !== 'ready' || !current.tasks[0]?.isWeatherWindowOpen)
+    return -1;
+  return current.tasks.findIndex((task) => !task.isWeatherWindowOpen);
+});
 
 watch(
   () => props.plot.id,
@@ -66,6 +70,7 @@ watch(
   async ([plotId, requestedMonth], _previous, onCleanup) => {
     const read = { plotId, month: requestedMonth };
     activeRead = read;
+    createdTaskId = undefined;
     onCleanup(() => {
       activeRead = undefined;
     });
@@ -88,17 +93,6 @@ watch(
   },
   { immediate: true },
 );
-
-function mergeTasks(
-  current: MonthlyTask[],
-  incoming: MonthlyTask[],
-): MonthlyTask[] {
-  const tasksById = new Map(current.map((task) => [task.id, task]));
-  for (const task of incoming) {
-    tasksById.set(task.id, task);
-  }
-  return [...tasksById.values()].sort(compareTaskOrder);
-}
 
 async function loadMore({
   done,
@@ -129,7 +123,7 @@ async function loadMore({
 
     plan.value = {
       ...current,
-      tasks: mergeTasks(current.tasks, page.tasks),
+      tasks: [...current.tasks, ...page.tasks],
       nextPageToken: page.nextPageToken,
     };
     done(page.nextPageToken ? 'ok' : 'empty');
@@ -138,35 +132,49 @@ async function loadMore({
   }
 }
 
-async function refreshProgress(): Promise<void> {
-  const read = activeRead;
-  if (!read || plan.value.status !== 'ready') return;
-
-  const request = Symbol();
-  latestProgressRead = request;
-  plan.value = { ...plan.value, progress: { status: 'loading' } };
-
-  let progress: Progress;
-  try {
-    const page = await repository.getMonthlyTasks(read.plotId, read.month, {
-      pageSize: 1,
-    });
-    progress = { status: 'ready', ...page.progress };
-  } catch {
-    progress = { status: 'error' };
-  }
-
-  if (activeRead === read && latestProgressRead === request) {
-    plan.value = { ...plan.value, progress };
-  }
+function needsMoreTasks(tasks: Task[], loaded: number): boolean {
+  if (tasks.length < loaded) return true;
+  return (
+    createdTaskId !== undefined &&
+    !tasks.some((task) => task.id === createdTaskId)
+  );
 }
 
-function updateProgress(): void {
-  if (plan.value.status !== 'ready') {
+async function refreshPlan(): Promise<void> {
+  if (!activeRead || plan.value.status !== 'ready') {
     reload.value += 1;
     return;
   }
-  void refreshProgress();
+  const read = { ...activeRead };
+  activeRead = read;
+  const loaded = plan.value.tasks.length;
+  plan.value = { ...plan.value, progress: { status: 'loading' } };
+  try {
+    let page = await repository.getMonthlyTasks(read.plotId, read.month);
+    const tasks = [...page.tasks];
+    // Restore the visible pages and include a newly created task at its server position.
+    while (
+      activeRead === read &&
+      page.nextPageToken &&
+      needsMoreTasks(tasks, loaded)
+    ) {
+      page = await repository.getMonthlyTasks(read.plotId, read.month, {
+        pageToken: page.nextPageToken,
+      });
+      tasks.push(...page.tasks);
+    }
+    if (activeRead !== read) return;
+    createdTaskId = undefined;
+    plan.value = {
+      ...page,
+      tasks,
+      status: 'ready',
+      progress: { status: 'ready', ...page.progress },
+    };
+  } catch {
+    if (activeRead === read)
+      plan.value = { ...plan.value, progress: { status: 'error' } };
+  }
 }
 
 function belongsToPlan(task: Task): boolean {
@@ -175,23 +183,38 @@ function belongsToPlan(task: Task): boolean {
 
 function showCreatedTask(task: Task): void {
   if (!belongsToPlan(task)) return;
-
-  if (plan.value.status === 'ready') {
-    plan.value = { ...plan.value, tasks: mergeTasks(plan.value.tasks, [task]) };
-  }
-  updateProgress();
+  createdTaskId = task.id;
+  void refreshPlan();
 }
 
 watch(
   () => completion.lastChangedTask,
   (task) => {
-    if (task && belongsToPlan(task)) updateProgress();
+    if (task && belongsToPlan(task)) void refreshPlan();
   },
   { flush: 'sync' },
 );
 </script>
 
 <template>
+  <div
+    v-if="plan.status === 'ready' && plan.recommendationStatus !== 'available'"
+    class="mb-3 d-flex align-center flex-wrap ga-2 text-body-2"
+  >
+    <span role="status">{{
+      $t(`pages.tasks.recommendations.${plan.recommendationStatus}`)
+    }}</span>
+    <v-btn
+      v-if="plan.recommendationStatus === 'unavailable'"
+      color="primary"
+      variant="text"
+      :height="44"
+      :loading="plan.progress.status === 'loading'"
+      @click="refreshPlan"
+    >
+      {{ $t('pages.tasks.retry') }}
+    </v-btn>
+  </div>
   <v-card
     tag="section"
     :aria-labelledby="headingId"
@@ -243,18 +266,19 @@ watch(
       />
       <div v-else-if="plan.progress.status === 'error'" class="mb-3">
         <p role="alert">{{ $t('pages.tasks.progress.loadError') }}</p>
-        <v-btn
-          variant="text"
-          color="primary"
-          :height="44"
-          @click="refreshProgress"
-        >
+        <v-btn variant="text" color="primary" :height="44" @click="refreshPlan">
           {{ $t('pages.tasks.retry') }}
         </v-btn>
       </div>
       <p v-if="plan.tasks.length === 0 && !plan.nextPageToken">
         {{ $t('pages.tasks.emptyPlan') }}
       </p>
+      <h3
+        v-if="plan.tasks[0]?.isWeatherWindowOpen"
+        class="text-subtitle-2 mb-2"
+      >
+        {{ $t('pages.tasks.recommendations.title') }}
+      </h3>
       <v-timeline
         v-if="plan.tasks.length > 0"
         role="list"
@@ -270,13 +294,18 @@ watch(
         class="monthly-plan__timeline"
       >
         <v-timeline-item
-          v-for="task in plan.tasks"
+          v-for="(task, index) in plan.tasks"
           :key="task.id"
+          :class="{
+            'monthly-plan__end': index + 1 === firstOrdinary,
+            'monthly-plan__start': index === firstOrdinary,
+          }"
           role="listitem"
         >
           <RouterLink
             :to="`/tasks/${encodeURIComponent(task.id)}`"
             class="monthly-plan__task"
+            :class="{ 'bg-deep-orange-lighten-3': task.isWeatherWindowOpen }"
           >
             <time :datetime="task.date" class="text-body-2 text-no-wrap">
               {{
@@ -311,7 +340,7 @@ watch(
         </v-timeline-item>
       </v-timeline>
       <v-infinite-scroll
-        v-if="plan.nextPageToken"
+        v-if="plan.nextPageToken && plan.progress.status === 'ready'"
         :key="`${plot.id}:${month}`"
         :margin="120"
         class="monthly-plan__pagination"
@@ -363,6 +392,11 @@ watch(
   :deep(.v-timeline-item .v-timeline-divider) {
   padding-block: 0;
   pointer-events: none;
+}
+
+.monthly-plan__end :deep(.v-timeline-divider__after),
+.monthly-plan__start :deep(.v-timeline-divider__before) {
+  visibility: hidden;
 }
 
 .monthly-plan__pagination {
