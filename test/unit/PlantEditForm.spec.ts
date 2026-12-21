@@ -4,14 +4,13 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
 import { VApp, VSelect, VTextField } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type { GardenRepository } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
+import PlantEditDrawer from '~/modules/plots/plant-edit/components/PlantEditDrawer.vue';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
-import PlantEditForm from '~/modules/plots/plant-edit/components/PlantEditForm.vue';
 import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
 
 const { repositoryRef } = vi.hoisted(() => ({
@@ -29,56 +28,51 @@ vi.stubGlobal('visualViewport', {
 });
 
 const defaultPlantId = 'cherry-molodezhnaya';
-const editPath = `/plots/dacha/plants/${defaultPlantId}/edit`;
 
-const FormTestHost = defineComponent({
-  components: { AppErrorNotification, PlantEditForm, VApp },
+const DrawerTestHost = defineComponent({
+  components: { AppErrorNotification, PlantEditDrawer, VApp },
   props: {
     plotId: { type: String, required: true },
     plantId: { type: String, required: true },
+    open: { type: Boolean, default: true },
   },
+  emits: ['close'],
   template: `
     <v-app>
-      <PlantEditForm :plot-id="plotId" :plant-id="plantId" />
+      <PlantEditDrawer
+        :plot-id="plotId"
+        :plant-id="plantId"
+        :open="open"
+        @close="$emit('close')"
+      />
       <AppErrorNotification />
     </v-app>
   `,
 });
 
-async function mountForm(
+async function mountDrawer(
   repository: GardenRepository,
   { plotId = 'dacha', plantId = defaultPlantId } = {},
 ) {
   repositoryRef.current = repository;
   setActivePinia(createPinia());
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [
-      { path: '/plots/:plotId', component: { template: '<div />' } },
-      {
-        path: '/plots/:plotId/plants/:plantId/edit',
-        component: { template: '<div />' },
-      },
-    ],
-  });
-  await router.push(`/plots/${plotId}/plants/${plantId}/edit`);
-  const wrapper = mount(FormTestHost, {
+  const onClose = vi.fn();
+  const wrapper = mount(DrawerTestHost, {
     attachTo: document.body,
-    props: { plotId, plantId },
+    props: { plotId, plantId, onClose },
     global: {
       plugins: [
-        router,
         createVuetify(),
         createI18n({ legacy: false, locale: 'ru', messages: { ru } }),
       ],
     },
   });
   await flushPromises();
-  return { wrapper, router, store: usePlotDetailsStore() };
+  return { wrapper, onClose, store: usePlotDetailsStore() };
 }
 
 function field(
-  wrapper: Awaited<ReturnType<typeof mountForm>>['wrapper'],
+  wrapper: Awaited<ReturnType<typeof mountDrawer>>['wrapper'],
   label: string,
 ) {
   const component = wrapper
@@ -91,7 +85,7 @@ function field(
 }
 
 function deleteAction(
-  wrapper: Awaited<ReturnType<typeof mountForm>>['wrapper'],
+  wrapper: Awaited<ReturnType<typeof mountDrawer>>['wrapper'],
 ) {
   const button = wrapper
     .findAll('form button')
@@ -102,9 +96,25 @@ function deleteAction(
   return button;
 }
 
+function closeDrawerButton(
+  wrapper: Awaited<ReturnType<typeof mountDrawer>>['wrapper'],
+) {
+  return wrapper.get('button[aria-label="Закрыть редактирование посадки"]');
+}
+
+function deleteDialog(): HTMLElement {
+  const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
+    .reverse()
+    .find((candidate) => candidate.textContent.includes('Удалить растение?'));
+  if (!dialog) {
+    throw new Error('Missing delete confirmation dialog');
+  }
+  return dialog;
+}
+
 function dialogButton(name: string): HTMLButtonElement {
   const button = [
-    ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+    ...deleteDialog().querySelectorAll<HTMLButtonElement>('button'),
   ].find((candidate) => candidate.textContent.trim() === name);
   if (!button) {
     throw new Error(`Missing dialog button: ${name}`);
@@ -113,7 +123,7 @@ function dialogButton(name: string): HTMLButtonElement {
 }
 
 describe('PlantEditForm', () => {
-  it('shows the plant, its current values and its read-only context', async () => {
+  it('shows the plant, its current values and its read-only context inside the drawer', async () => {
     const repository = new MockGardenRepository();
     await repository.updatePlant(defaultPlantId, {
       variety: 'Молодёжная',
@@ -122,12 +132,12 @@ describe('PlantEditForm', () => {
       quantity: 2,
       customName: 'Моя вишня',
     });
-    const { wrapper } = await mountForm(repository);
+    const { wrapper } = await mountDrawer(repository);
 
-    const header = wrapper.get('header');
-    expect(wrapper.findAll('h1')).toHaveLength(1);
-    expect(header.get('h1').text()).toBe('Редактирование посадки');
-    expect(header.get('p').text()).toBe('Дача · Вишня');
+    expect(wrapper.find('h1').exists()).toBe(false);
+    expect(wrapper.get('h2').text()).toBe('Редактирование посадки');
+    expect(closeDrawerButton(wrapper).attributes('disabled')).toBeUndefined();
+    expect(wrapper.text()).toContain('Дача · Вишня');
     expect(wrapper.get('form').text()).not.toContain('Дача · Вишня');
     const selects = wrapper.findAllComponents(VSelect);
     expect(selects.map((select) => select.props('label'))).toEqual(['Сорт']);
@@ -146,11 +156,11 @@ describe('PlantEditForm', () => {
   it.each([{ plantId: 'missing' }, { plotId: 'missing' }, { plotId: 'home' }])(
     'hides plant details and actions for an invalid route: %j',
     async (route) => {
-      const { wrapper } = await mountForm(new MockGardenRepository(), route);
+      const { wrapper } = await mountDrawer(new MockGardenRepository(), route);
 
       expect(wrapper.text()).toContain('Посадка не найдена');
       expect(wrapper.text()).not.toContain('Молодёжная');
-      expect(wrapper.find('header p').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Дача · Вишня');
       expect(wrapper.find('form').exists()).toBe(false);
     },
   );
@@ -162,13 +172,13 @@ describe('PlantEditForm', () => {
         Awaited<ReturnType<GardenRepository['getPlant']>>
       >();
     vi.spyOn(repository, 'getPlant').mockReturnValueOnce(request.promise);
-    const { wrapper } = await mountForm(repository);
+    const { wrapper } = await mountDrawer(repository);
 
     expect(wrapper.get('[role="status"]').text()).toContain(
       'Загружаем посадку',
     );
-    expect(wrapper.get('header h1').text()).toBe('Редактирование посадки');
-    expect(wrapper.find('header p').exists()).toBe(false);
+    expect(wrapper.get('h2').text()).toBe('Редактирование посадки');
+    expect(wrapper.text()).not.toContain('Дача · Вишня');
     expect(wrapper.find('form').exists()).toBe(false);
     request.reject(new Error('load failed'));
     await flushPromises();
@@ -177,9 +187,9 @@ describe('PlantEditForm', () => {
     expect(wrapper.find('form').exists()).toBe(false);
   });
 
-  it('saves all normalized fields and returns to the plot with the same category count', async () => {
+  it('saves all normalized fields and emits close with the same category count', async () => {
     const repository = new MockGardenRepository();
-    const { wrapper, router, store } = await mountForm(repository);
+    const { wrapper, onClose, store } = await mountDrawer(repository);
     await store.loadPlotDetails('dacha');
     const summaries = await repository.getPlantCategorySummaries('dacha');
     wrapper.getComponent(VSelect).vm.$emit('update:modelValue', 'Шоколадница');
@@ -193,9 +203,7 @@ describe('PlantEditForm', () => {
     await wrapper.get('form').trigger('submit');
     await flushPromises();
 
-    await vi.waitFor(() => {
-      expect(router.currentRoute.value.path).toBe('/plots/dacha');
-    });
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(store.categorySummaries).toEqual(summaries);
     await expect(repository.getPlant(defaultPlantId)).resolves.toMatchObject({
       variety: 'Шоколадница',
@@ -216,7 +224,7 @@ describe('PlantEditForm', () => {
       quantity: 2,
     });
     const update = vi.spyOn(repository, 'updatePlant');
-    const { wrapper } = await mountForm(repository);
+    const { wrapper, onClose } = await mountDrawer(repository);
     wrapper.getComponent(VSelect).vm.$emit('update:modelValue', '');
     await field(wrapper, 'Год посадки').setValue('');
     await field(wrapper, 'Место внутри участка').setValue(' ');
@@ -225,6 +233,7 @@ describe('PlantEditForm', () => {
     await wrapper.get('form').trigger('submit');
     await flushPromises();
 
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith(defaultPlantId, {
       quantity: 2,
       variety: undefined,
@@ -252,19 +261,20 @@ describe('PlantEditForm', () => {
   ])('rejects invalid fields on save: %$', async (label, value, error) => {
     const repository = new MockGardenRepository();
     const update = vi.spyOn(repository, 'updatePlant');
-    const { wrapper } = await mountForm(repository);
+    const { wrapper, onClose } = await mountDrawer(repository);
 
     await field(wrapper, label).setValue(value);
     await wrapper.get('form').trigger('submit');
 
     expect(wrapper.text()).toContain(error);
     expect(update).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('offers only catalog varieties and rejects a value from another culture', async () => {
     const repository = new MockGardenRepository();
     const update = vi.spyOn(repository, 'updatePlant');
-    const { wrapper } = await mountForm(repository);
+    const { wrapper } = await mountDrawer(repository);
     const select = wrapper.getComponent(VSelect);
     expect(
       select.props('items')?.map((item: { title: string }) => item.title),
@@ -276,28 +286,23 @@ describe('PlantEditForm', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it.each([
-    'form button[type="button"]',
-    'header button[aria-label="К участку"]',
-  ])(
-    'returns to the plot without saving the draft using %s',
-    async (action) => {
-      const repository = new MockGardenRepository();
-      const update = vi.spyOn(repository, 'updatePlant');
-      const { wrapper, router } = await mountForm(repository);
-      await field(wrapper, 'Количество').setValue('4');
+  it('emits close without saving the draft via the drawer close button or Escape', async () => {
+    const repository = new MockGardenRepository();
+    const update = vi.spyOn(repository, 'updatePlant');
+    const { wrapper, onClose } = await mountDrawer(repository);
+    await field(wrapper, 'Количество').setValue('4');
 
-      await wrapper.get(action).trigger('click');
-      await flushPromises();
+    await closeDrawerButton(wrapper).trigger('click');
+    await flushPromises();
+    expect(onClose).toHaveBeenCalledTimes(1);
 
-      await vi.waitFor(() => {
-        expect(router.currentRoute.value.path).toBe('/plots/dacha');
-      });
-      expect(update).not.toHaveBeenCalled();
-    },
-  );
+    await wrapper.get('aside[role="dialog"]').trigger('keydown.esc');
+    await flushPromises();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(update).not.toHaveBeenCalled();
+  });
 
-  it('blocks a repeat submit and preserves the draft on save failure', async () => {
+  it('blocks a repeat submit and drawer close during save, and preserves the draft on save failure', async () => {
     const repository = new MockGardenRepository();
     const request =
       Promise.withResolvers<
@@ -306,7 +311,7 @@ describe('PlantEditForm', () => {
     const update = vi
       .spyOn(repository, 'updatePlant')
       .mockReturnValueOnce(request.promise);
-    const { wrapper, router, store } = await mountForm(repository);
+    const { wrapper, onClose, store } = await mountDrawer(repository);
     await field(wrapper, 'Пользовательское название').setValue('Моя вишня');
 
     await wrapper.get('form').trigger('submit');
@@ -314,11 +319,11 @@ describe('PlantEditForm', () => {
       wrapper.get('button[type="submit"]').attributes('disabled'),
     ).toBeDefined();
     expect(deleteAction(wrapper).attributes('disabled')).toBeDefined();
-    expect(
-      wrapper
-        .get('header button[aria-label="К участку"]')
-        .attributes('disabled'),
-    ).toBeDefined();
+    expect(closeDrawerButton(wrapper).attributes('disabled')).toBeDefined();
+
+    await wrapper.get('aside[role="dialog"]').trigger('keydown.esc');
+    expect(onClose).not.toHaveBeenCalled();
+
     await wrapper.get('form').trigger('submit');
     expect(update).toHaveBeenCalledTimes(1);
 
@@ -326,7 +331,8 @@ describe('PlantEditForm', () => {
     await flushPromises();
 
     expect(store.hasUpdateError).toBe(true);
-    expect(router.currentRoute.value.path).toBe(editPath);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(closeDrawerButton(wrapper).attributes('disabled')).toBeUndefined();
     expect(field(wrapper, 'Пользовательское название').element.value).toBe(
       'Моя вишня',
     );
@@ -340,49 +346,53 @@ describe('PlantEditForm', () => {
     );
   });
 
-  it('provides localized form actions and avoids emoji', async () => {
-    const { wrapper } = await mountForm(new MockGardenRepository());
+  it('provides localized form actions without a duplicate cancel button and avoids emoji', async () => {
+    const { wrapper } = await mountDrawer(new MockGardenRepository());
 
     expect(
       wrapper.findAll('form button').map((button) => button.text()),
-    ).toEqual(['Сохранить изменения', 'Отмена', 'Удалить растение']);
+    ).toEqual(['Сохранить изменения', 'Удалить растение']);
     expect(wrapper.text()).not.toMatch(/\p{Extended_Pictographic}/u);
   });
 
-  it('opens confirmation with the saved plant name and cancels without deleting', async () => {
+  it('opens confirmation with the saved plant name, blocks drawer close while open, and cancels without deleting', async () => {
     const repository = new MockGardenRepository();
     await repository.updatePlant(defaultPlantId, {
       quantity: 1,
       customName: 'Садовая вишня',
     });
     const remove = vi.spyOn(repository, 'deletePlant');
-    const { wrapper, router } = await mountForm(repository);
+    const { wrapper, onClose } = await mountDrawer(repository);
     await field(wrapper, 'Пользовательское название').setValue('Черновик');
 
     await deleteAction(wrapper).trigger('click');
 
-    const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.textContent).toContain('Удалить растение?');
-    expect(dialog?.textContent).toContain(
+    const dialog = deleteDialog();
+    expect(dialog.textContent).toContain('Удалить растение?');
+    expect(dialog.textContent).toContain(
       'Посадка «Садовая вишня» будет удалена с участка.',
     );
-    expect(dialog?.textContent).not.toContain('Черновик');
-    expect(dialog?.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(dialog.textContent).not.toContain('Черновик');
+    expect(dialog.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
     expect(remove).not.toHaveBeenCalled();
-    expect(router.currentRoute.value.path).toBe(editPath);
+    expect(closeDrawerButton(wrapper).attributes('disabled')).toBeDefined();
+
+    await wrapper.get('aside[role="dialog"]').trigger('keydown.esc');
+    expect(onClose).not.toHaveBeenCalled();
 
     dialogButton('Отмена').click();
     await flushPromises();
 
     expect(remove).not.toHaveBeenCalled();
-    expect(router.currentRoute.value.path).toBe(editPath);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(closeDrawerButton(wrapper).attributes('disabled')).toBeUndefined();
     expect(field(wrapper, 'Пользовательское название').element.value).toBe(
       'Черновик',
     );
     await expect(repository.getPlant(defaultPlantId)).resolves.not.toBeNull();
   });
 
-  it('confirms once, blocks saving during deletion, and returns to the updated plot', async () => {
+  it('confirms once, blocks saving and closing during deletion, and emits close after updating the plot', async () => {
     const repository = new MockGardenRepository();
     const removePlant = repository.deletePlant.bind(repository);
     const request = Promise.withResolvers<undefined>();
@@ -390,23 +400,17 @@ describe('PlantEditForm', () => {
       .spyOn(repository, 'deletePlant')
       .mockReturnValueOnce(request.promise);
     const update = vi.spyOn(repository, 'updatePlant');
-    const { wrapper, router, store } = await mountForm(repository);
+    const { wrapper, onClose, store } = await mountDrawer(repository);
     await store.loadPlotDetails('dacha');
     await store.loadCategory('fruit-berry');
     await deleteAction(wrapper).trigger('click');
 
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Вишня Молодёжная',
-    );
+    expect(deleteDialog().textContent).toContain('Вишня Молодёжная');
     dialogButton('Удалить').click();
     await flushPromises();
     expect(dialogButton('Удалить').disabled).toBe(true);
     expect(dialogButton('Отмена').disabled).toBe(true);
-    expect(
-      wrapper
-        .get('header button[aria-label="К участку"]')
-        .attributes('disabled'),
-    ).toBeDefined();
+    expect(closeDrawerButton(wrapper).attributes('disabled')).toBeDefined();
     expect(
       wrapper.get('button[type="submit"]').attributes('disabled'),
     ).toBeDefined();
@@ -414,14 +418,13 @@ describe('PlantEditForm', () => {
     await wrapper.get('form').trigger('submit');
     expect(remove).toHaveBeenCalledExactlyOnceWith(defaultPlantId);
     expect(update).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
 
     await removePlant(defaultPlantId);
     request.resolve(undefined);
     await flushPromises();
 
-    await vi.waitFor(() => {
-      expect(router.currentRoute.value.path).toBe('/plots/dacha');
-    });
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(store.categorySummaries).toContainEqual({
       category: 'fruit-berry',
       count: 31,
@@ -433,7 +436,7 @@ describe('PlantEditForm', () => {
       ),
     ).toBe(false);
 
-    const reopened = await mountForm(repository);
+    const reopened = await mountDrawer(repository);
     expect(reopened.wrapper.text()).toContain('Посадка не найдена');
     expect(reopened.wrapper.text()).not.toContain('Удалить растение');
   });
@@ -449,7 +452,7 @@ describe('PlantEditForm', () => {
     const remove = vi
       .spyOn(repository, 'deletePlant')
       .mockRejectedValueOnce(new Error('delete failed'));
-    const { wrapper, router, store } = await mountForm(repository, {
+    const { wrapper, onClose, store } = await mountDrawer(repository, {
       plotId: 'home',
       plantId: lastPlant.id,
     });
@@ -460,14 +463,10 @@ describe('PlantEditForm', () => {
 
     const notification = 'Не удалось удалить посадку. Попробуйте ещё раз.';
     expect(document.body.textContent).toContain(notification);
-    expect(
-      document.querySelector('[role="dialog"]')?.textContent,
-    ).not.toContain(notification);
+    expect(deleteDialog().textContent).not.toContain(notification);
     expect(dialogButton('Удалить').disabled).toBe(false);
     expect(dialogButton('Отмена').disabled).toBe(false);
-    expect(router.currentRoute.value.path).toBe(
-      `/plots/home/plants/${lastPlant.id}/edit`,
-    );
+    expect(onClose).not.toHaveBeenCalled();
     expect(store.categorySummaries).toEqual([{ category: 'flower', count: 1 }]);
     await expect(repository.getPlant(lastPlant.id)).resolves.toEqual(lastPlant);
 
@@ -475,9 +474,7 @@ describe('PlantEditForm', () => {
     await flushPromises();
 
     expect(remove).toHaveBeenCalledTimes(2);
-    await vi.waitFor(() => {
-      expect(router.currentRoute.value.path).toBe('/plots/home');
-    });
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(store.categorySummaries).toEqual([]);
   });
 });

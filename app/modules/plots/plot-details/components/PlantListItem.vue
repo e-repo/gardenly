@@ -51,26 +51,35 @@ const meta = computed(() => {
     <template #append>
       <div class="d-flex align-center">
         <v-btn
-          icon="mdi-history"
+          icon
           :to="historyRoute"
           :aria-label="
             $t('pages.plotDetails.plantHistory', { name: plantName })
           "
           aria-haspopup="dialog"
           variant="text"
-          color="blue-grey-darken-2"
+          color="blue-grey-lighten-1"
+          :width="44"
+          :height="44"
           :min-width="44"
           :min-height="44"
-        />
+        >
+          <v-icon icon="mdi-history" :size="20" />
+        </v-btn>
         <v-btn
-          icon="mdi-pencil-outline"
+          icon
           :to="editRoute"
           :aria-label="$t('pages.plotDetails.editPlant', { name: plantName })"
+          aria-haspopup="dialog"
           variant="text"
-          color="blue-grey-darken-2"
+          color="blue-grey-lighten-1"
+          :width="44"
+          :height="44"
           :min-width="44"
           :min-height="44"
-        />
+        >
+          <v-icon icon="mdi-pencil-outline" :size="20" />
+        </v-btn>
       </div>
     </template>
   </v-list-item>

@@ -6,7 +6,7 @@ import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
-import { VApp, VBtn } from 'vuetify/components';
+import { VApp, VBtn, VIcon } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type { GardenRepository, PlotLocation } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
@@ -26,7 +26,8 @@ class IntersectionObserverStub {
 }
 
 vi.stubGlobal('IntersectionObserver', IntersectionObserverStub);
-window.HTMLElement.prototype.scrollIntoView = vi.fn();
+const scrollIntoViewMock = vi.fn();
+window.HTMLElement.prototype.scrollIntoView = scrollIntoViewMock;
 
 const DetailsTestHost = defineComponent({
   components: { PlotDetails, VApp },
@@ -281,6 +282,29 @@ describe('PlotDetails edit plot', () => {
   });
 });
 
+function expectPlantRowAction(
+  wrapper: Awaited<ReturnType<typeof mountDetails>>,
+  to: string,
+  iconName: string,
+): void {
+  const action = wrapper
+    .findAllComponents(VBtn)
+    .find((button) => button.props('to') === to);
+  if (!action) {
+    throw new Error(`Missing plant row action for ${to}`);
+  }
+  expect(action.props('icon')).toBe(true);
+  expect(action.props('variant')).toBe('text');
+  expect(action.props('color')).toBe('blue-grey-lighten-1');
+  expect(action.props('width')).toBe(44);
+  expect(action.props('height')).toBe(44);
+  expect(action.props('minWidth')).toBe(44);
+  expect(action.props('minHeight')).toBe(44);
+  const icon = action.getComponent(VIcon);
+  expect(icon.props('icon')).toBe(iconName);
+  expect(icon.props('size')).toBe(20);
+}
+
 describe('PlotDetails edit plant', () => {
   it('exposes accessible history and edit actions for the plant and opens the edit route', async () => {
     const repository = new MockGardenRepository();
@@ -314,6 +338,16 @@ describe('PlotDetails edit plant', () => {
     expect(editLink.attributes('aria-label')).toBe(
       'Редактировать посадку: Тепличные томаты',
     );
+    expect(editLink.attributes('aria-haspopup')).toBe('dialog');
+    const actionsContainer = historyLink.element.parentElement;
+    if (!actionsContainer) {
+      throw new Error('Missing actions container');
+    }
+    expect(actionsContainer.classList.contains('d-flex')).toBe(true);
+    expect(actionsContainer.classList.contains('align-center')).toBe(true);
+    expect(
+      [...actionsContainer.classList].some((cls) => /^g[acr]?-/.test(cls)),
+    ).toBe(false);
     expect(
       section
         .findAll('a, [role="button"]')
@@ -323,19 +357,8 @@ describe('PlotDetails edit plant', () => {
     expect(section.text()).toContain('Тепличные томаты');
     expect(section.html()).not.toMatch(/\p{Extended_Pictographic}/u);
 
-    const historyAction = wrapper
-      .findAllComponents(VBtn)
-      .find((button) => button.props('to') === historyPath);
-    expect(historyAction?.props('icon')).toBe('mdi-history');
-    expect(historyAction?.props('minWidth')).toBe(44);
-    expect(historyAction?.props('minHeight')).toBe(44);
-
-    const editAction = wrapper
-      .findAllComponents(VBtn)
-      .find((button) => button.props('to') === editPath);
-    expect(editAction?.props('icon')).toBe('mdi-pencil-outline');
-    expect(editAction?.props('minWidth')).toBe(44);
-    expect(editAction?.props('minHeight')).toBe(44);
+    expectPlantRowAction(wrapper, historyPath, 'mdi-history');
+    expectPlantRowAction(wrapper, editPath, 'mdi-pencil-outline');
 
     await editLink.trigger('click');
     await flushPromises();
@@ -371,5 +394,96 @@ describe('PlotDetails edit plant', () => {
       '/plots/dacha/history',
     );
     expect(wrapper.vm.$router.currentRoute.value.query).toEqual({ plantId });
+  });
+
+  it('reloads an expanded category without collapsing or scrolling after updating a plant', async () => {
+    const wrapper = await mountDetails(new MockGardenRepository(), 'dacha');
+    await flushPromises();
+    const store = usePlotDetailsStore();
+    const panel = wrapper
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Огород'));
+    if (!panel) {
+      throw new Error('Missing garden category');
+    }
+    await panel.trigger('click');
+    await flushPromises();
+
+    scrollIntoViewMock.mockClear();
+
+    await store.updatePlant('tomato-byche-serdtse', {
+      variety: 'Бычье сердце',
+      quantity: 9,
+      customName: 'Обновлённый томат',
+    });
+    await flushPromises();
+
+    const active = wrapper.get('.v-expansion-panel--active');
+    expect(active.text()).toContain('Огород');
+    expect(active.text()).toContain('· 1');
+    expect(active.text()).toContain('Обновлённый томат');
+    expect(active.text()).toContain('9 шт.');
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+  });
+
+  it('reloads an expanded category on delete and collapses when its last plant is removed', async () => {
+    const repository = new MockGardenRepository();
+    const wrapper = await mountDetails(repository, 'dacha');
+    await flushPromises();
+    const store = usePlotDetailsStore();
+
+    const fruitPanel = wrapper
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Плодовые и ягодные культуры'));
+    if (!fruitPanel) {
+      throw new Error('Missing fruit category');
+    }
+    await fruitPanel.trigger('click');
+    await flushPromises();
+
+    scrollIntoViewMock.mockClear();
+
+    const cherryLinkSelector =
+      'a[href="/plots/dacha/plants/cherry-molodezhnaya/edit"]';
+    expect(
+      wrapper
+        .get('.v-expansion-panel--active')
+        .find(cherryLinkSelector)
+        .exists(),
+    ).toBe(true);
+
+    const cherry = await repository.getPlant('cherry-molodezhnaya');
+    if (!cherry) {
+      throw new Error('Missing cherry plant');
+    }
+    await store.deletePlant(cherry);
+    await flushPromises();
+
+    const activeFruit = wrapper.get('.v-expansion-panel--active');
+    expect(activeFruit.text()).toContain('Плодовые и ягодные культуры');
+    expect(activeFruit.text()).toContain('· 31');
+    expect(activeFruit.find(cherryLinkSelector).exists()).toBe(false);
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+    const gardenPanel = wrapper
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Огород'));
+    if (!gardenPanel) {
+      throw new Error('Missing garden category');
+    }
+    await gardenPanel.trigger('click');
+    await flushPromises();
+    scrollIntoViewMock.mockClear();
+
+    const tomato = await repository.getPlant('tomato-byche-serdtse');
+    if (!tomato) {
+      throw new Error('Missing tomato plant');
+    }
+    await store.deletePlant(tomato);
+    await flushPromises();
+
+    expect(wrapper.findAll('.v-expansion-panel--active')).toHaveLength(0);
+    expect(wrapper.text()).not.toContain('Огород');
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
   });
 });

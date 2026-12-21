@@ -5,8 +5,16 @@ interface NuxtRoot extends Element {
   __vue_app__: { $nuxt: { $gardenRepository: GardenRepository } };
 }
 
+function editDrawer(page: Page) {
+  return page.getByRole('dialog', {
+    name: 'Редактирование посадки',
+    exact: true,
+  });
+}
+
 async function openConfirmation(page: Page) {
-  await page
+  const drawer = editDrawer(page);
+  await drawer
     .getByRole('button', { name: 'Удалить растение', exact: true })
     .click();
   const dialog = page.getByRole('dialog', { name: 'Удалить растение?' });
@@ -14,7 +22,7 @@ async function openConfirmation(page: Page) {
   return dialog;
 }
 
-test('keeps the planting on cancel and updates the plot and former route on deletion', async ({
+test('keeps the planting on cancel and updates the expanded category and former route on deletion', async ({
   page,
 }) => {
   await page.goto('/plots/dacha');
@@ -32,6 +40,8 @@ test('keeps the planting on cancel and updates the plot and former route on dele
   await expect(page).toHaveURL(
     /\/plots\/dacha\/plants\/cherry-molodezhnaya\/edit$/,
   );
+  const drawer = editDrawer(page);
+  await expect(drawer).toBeInViewport({ ratio: 1 });
   const editUrl = page.url();
   const timeOrigin = await page.evaluate(() => performance.timeOrigin);
 
@@ -39,14 +49,27 @@ test('keeps the planting on cancel and updates the plot and former route on dele
   await expect(dialog).toContainText(
     'Посадка «Вишня Молодёжная» будет удалена с участка.',
   );
-  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+  await expect(drawer).toBeInViewport({ ratio: 1 });
   await expect(page).toHaveURL(editUrl);
-  await page.getByRole('button', { name: 'Отмена', exact: true }).click();
+
+  const reopenedDialog = await openConfirmation(page);
+  await reopenedDialog
+    .getByRole('button', { name: 'Отмена', exact: true })
+    .click();
+  await expect(reopenedDialog).toBeHidden();
+  await expect(page).toHaveURL(editUrl);
+  await drawer
+    .getByRole('button', { name: 'Закрыть редактирование посадки' })
+    .click();
+  await expect(page).toHaveURL(/\/plots\/dacha$/);
+  await expect(drawer).toHaveCount(0);
+  await expect(category).toHaveAttribute('aria-expanded', 'true');
   await expect(category).toContainText('32');
-  await category.click();
   await expect(plant).toBeVisible();
   await plant.click();
+  await expect(drawer).toBeInViewport({ ratio: 1 });
 
   await (
     await openConfirmation(page)
@@ -54,8 +77,9 @@ test('keeps the planting on cancel and updates the plot and former route on dele
     .getByRole('button', { name: 'Удалить', exact: true })
     .click();
   await expect(page).toHaveURL(/\/plots\/dacha$/);
+  await expect(drawer).toHaveCount(0);
+  await expect(category).toHaveAttribute('aria-expanded', 'true');
   await expect(category).toContainText('31');
-  await category.click();
   await expect(
     page
       .getByRole('link', { name: 'Редактировать посадку: Вишня Шоколадница' })
@@ -64,11 +88,12 @@ test('keeps the planting on cancel and updates the plot and former route on dele
   await expect(plant).toHaveCount(0);
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
 
-  await page.goBack();
+  await page.goForward();
   await expect(page).toHaveURL(editUrl);
-  await expect(page.getByText(/Посадка не найдена/)).toBeVisible();
+  await expect(drawer).toBeInViewport({ ratio: 1 });
+  await expect(drawer.getByText(/Посадка не найдена/)).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Удалить растение' }),
+    drawer.getByRole('button', { name: 'Удалить растение' }),
   ).toHaveCount(0);
 });
 
@@ -94,8 +119,9 @@ test('shows an app-wide error and deletes the last planting on retry', async ({
   await page
     .getByRole('link', { name: 'Редактировать посадку: Роза Фламентанц' })
     .click();
+  const drawer = editDrawer(page);
   await expect(
-    page.getByRole('button', { name: 'Удалить растение' }),
+    drawer.getByRole('button', { name: 'Удалить растение' }),
   ).toBeVisible();
   await page.evaluate(() => {
     const root = document.querySelector<NuxtRoot>('#__nuxt');
@@ -113,7 +139,7 @@ test('shows an app-wide error and deletes the last planting on retry', async ({
   const dialog = await openConfirmation(page);
   const confirm = dialog.getByRole('button', { name: 'Удалить', exact: true });
   const cancel = dialog.getByRole('button', { name: 'Отмена', exact: true });
-  const trigger = page.getByRole('button', {
+  const trigger = drawer.getByRole('button', {
     name: 'Удалить растение',
     exact: true,
   });
@@ -152,6 +178,7 @@ test('shows an app-wide error and deletes the last planting on retry', async ({
   await confirm.click();
 
   await expect(page).toHaveURL(/\/plots\/home$/);
+  await expect(drawer).toHaveCount(0);
   await expect(notification).toBeHidden();
   await expect(category).toHaveCount(0);
   await expect(

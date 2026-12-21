@@ -20,19 +20,18 @@ const orderedSummaries = computed(() =>
   }),
 );
 
-const openedCategory = ref<CultureCategory | null>(null);
+const openedCategory = shallowRef<CultureCategory | null>(null);
 const autoLoadedPages = ref<Partial<Record<CultureCategory, number>>>({});
 
 function onPanelChange(value: unknown): void {
-  openedCategory.value =
+  const next =
     typeof value === 'string' &&
     (cultureCategoryOrder as readonly string[]).includes(value)
       ? (value as CultureCategory)
       : null;
-}
+  const target = next ?? openedCategory.value;
+  openedCategory.value = next;
 
-watch(openedCategory, (category, previous) => {
-  const target = category ?? previous;
   if (target) {
     void nextTick(() => {
       document
@@ -40,11 +39,39 @@ watch(openedCategory, (category, previous) => {
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
-  if (category) {
-    autoLoadedPages.value = { ...autoLoadedPages.value, [category]: 0 };
-    void store.loadCategory(category);
+
+  if (next) {
+    autoLoadedPages.value = { ...autoLoadedPages.value, [next]: 0 };
+    void store.loadCategory(next);
   }
-});
+}
+
+watch(
+  () => {
+    const category = openedCategory.value;
+    if (!category) {
+      return { category: null, hasSummary: false, hasState: false };
+    }
+    const hasSummary = store.categorySummaries.some(
+      (summary) => summary.category === category,
+    );
+    const hasState = store.categoryPlants[category] !== undefined;
+    return { category, hasSummary, hasState };
+  },
+  ({ category, hasSummary, hasState }) => {
+    if (!category) {
+      return;
+    }
+    if (!hasSummary) {
+      openedCategory.value = null;
+      return;
+    }
+    if (!hasState) {
+      autoLoadedPages.value = { ...autoLoadedPages.value, [category]: 0 };
+      void store.loadCategory(category);
+    }
+  },
+);
 
 function sectionState(category: CultureCategory) {
   return store.categoryPlants[category];
