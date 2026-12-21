@@ -7,10 +7,5 @@ const plotId = computed(() => String(route.params.plotId));
 </script>
 
 <template>
-  <div>
-    <h1 class="text-h5 pb-5">
-      {{ $t('pages.editPlot.title') }}
-    </h1>
-    <PlotEditForm :plot-id="plotId" />
-  </div>
+  <PlotEditForm :plot-id="plotId" />
 </template>

@@ -5,10 +5,43 @@ interface NuxtRoot extends Element {
   __vue_app__: { $nuxt: { $gardenRepository: GardenRepository } };
 }
 
+async function expectDetailHeader(page: Page, backName: string) {
+  const actions = page.getByRole('group', { name: 'Действия экрана' });
+  await expect(actions).toBeVisible();
+  await expect(actions).toHaveCSS('position', 'fixed');
+  await expect(actions).toHaveCSS('background-color', 'rgb(236, 239, 241)');
+  await expect(page.getByRole('main')).toHaveCSS(
+    'background-color',
+    'rgb(236, 239, 241)',
+  );
+  await expect(actions).toHaveCSS('border-bottom-color', 'rgb(128, 203, 196)');
+  await expect(actions).toHaveCSS('border-bottom-style', 'solid');
+  await expect(actions.getByRole('heading')).toHaveCount(0);
+  const actionsBox = await actions.boundingBox();
+  expect(actionsBox?.x).toBe(0);
+  expect(actionsBox?.y).toBe(0);
+  expect(actionsBox?.width).toBe(390);
+  await expect(
+    page.getByRole('heading', {
+      name: 'Редактирование участка',
+      exact: true,
+      level: 1,
+    }),
+  ).toBeVisible();
+  const back = actions.getByRole('link', { name: backName, exact: true });
+  await expect(back).toBeVisible();
+  await expect(back).toHaveText('');
+  const backBox = await back.boundingBox();
+  expect(backBox?.width).toBeGreaterThanOrEqual(44);
+  expect(backBox?.height).toBeGreaterThanOrEqual(44);
+  return back;
+}
+
 async function expectMobileLayout(page: Page) {
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await expectDetailHeader(page, 'К участку');
   const actions = page.getByRole('button', {
     name: /Сохранить изменения|Отмена|Очистить локацию/,
   });
@@ -89,24 +122,49 @@ test('changes the plot location at 390 px and updates its details and card', asy
   expect(externalRequests).toEqual([]);
 });
 
-test('keeps the original plot on cancel and hides the form for an unknown plot', async ({
+test('keeps the original plot on header back or cancel and returns to garden for an unknown plot', async ({
   page,
 }) => {
   await openEdit(page);
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+  const backToPlot = await expectDetailHeader(page, 'К участку');
+  await page.getByLabel('Название участка').fill('Черновик для стрелки');
+  await page.getByRole('combobox', { name: 'Локация' }).fill('Алекс');
+  await backToPlot.click();
+  await expect(page).toHaveURL(/\/plots\/dacha$/);
+  await expect(
+    page.getByRole('heading', { name: 'Дача', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      'Новая Усмань, Новоусманский район, Воронежская область, Россия',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+
+  await page.getByRole('link', { name: 'Редактирование участка' }).click();
   await page.getByLabel('Название участка').fill('Не сохранять');
   await page.getByRole('button', { name: 'Отмена', exact: true }).click();
   await expect(page).toHaveURL(/\/plots\/dacha$/);
   await expect(
     page.getByRole('heading', { name: 'Дача', exact: true }),
   ).toBeVisible();
+
   await page.goto('/plots/unknown/edit');
   await expect(page.getByText(/Участок не найден/)).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Сохранить изменения' }),
   ).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
   await expect(
     page.getByRole('link', { name: 'К списку участков', exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(1);
+  const backToGarden = await expectDetailHeader(page, 'К списку участков');
+  await backToGarden.click();
+  await expect(page).toHaveURL(/\/garden$/);
 });
 
 test('shows an app-wide save error and keeps the draft for retry', async ({

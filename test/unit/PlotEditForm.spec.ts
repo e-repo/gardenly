@@ -6,7 +6,7 @@ import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createVuetify } from 'vuetify';
-import { VApp, VAutocomplete } from 'vuetify/components';
+import { VApp, VAutocomplete, VBtn } from 'vuetify/components';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import { MockGeocodingRepository } from '~/data/mock-geocoding-repository';
 import type {
@@ -21,6 +21,7 @@ import PlotDetails from '~/modules/plots/plot-details/components/PlotDetails.vue
 import PlotEditForm from '~/modules/plots/plot-edit/components/PlotEditForm.vue';
 import { usePlotsStore } from '~/modules/plots/garden/store';
 import AppErrorNotification from '~/shared/components/AppErrorNotification.vue';
+import DetailHeader from '~/shared/components/DetailHeader.vue';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const { gardenRepositoryRef, geocodingRepositoryRef } = vi.hoisted(() => ({
@@ -161,6 +162,12 @@ function dialogButton(dialog: Element, name: string): HTMLButtonElement {
   return button;
 }
 
+function headerBackButton(
+  wrapper: Awaited<ReturnType<typeof mountForm>>['wrapper'],
+) {
+  return wrapper.getComponent(DetailHeader).getComponent(VBtn);
+}
+
 describe('PlotEditForm', () => {
   beforeEach(() => {
     gardenRepositoryRef.current = null;
@@ -175,9 +182,44 @@ describe('PlotEditForm', () => {
     const repository = new MockGardenRepository();
     repository.getPlot = () => new Promise<never>(() => {});
     const { wrapper } = await mountForm(repository, 'dacha', false);
+    expect(wrapper.findAll('h1')).toHaveLength(1);
+    expect(wrapper.get('header h1').text()).toBe('Редактирование участка');
+    expect(
+      wrapper.get('header a[href="/plots/dacha"]').attributes('aria-label'),
+    ).toBe('К участку');
     expect(wrapper.text()).toContain('Загружаем участок');
     expect(wrapper.text()).not.toContain('Удалить участок');
     expect(wrapper.find('form').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('renders a DetailHeader back arrow that returns to details without saving changes', async () => {
+    const repository = new MockGardenRepository();
+    const before = await repository.getPlot('dacha');
+    const updatePlot = vi.spyOn(repository, 'updatePlot');
+    const { wrapper, router } = await mountForm(repository);
+
+    const header = wrapper.getComponent(DetailHeader);
+    const back = headerBackButton(wrapper);
+    expect(wrapper.findAll('h1')).toHaveLength(1);
+    expect(header.get('h1').text()).toBe('Редактирование участка');
+    expect(back.props('icon')).toBe('mdi-arrow-left');
+    expect(back.props('minWidth')).toBe(44);
+    expect(back.props('minHeight')).toBe(44);
+    expect(back.props('active')).toBe(false);
+    expect(back.props('disabled')).toBe(false);
+    expect(header.get('a[href="/plots/dacha"]').attributes('aria-label')).toBe(
+      'К участку',
+    );
+
+    await fillRequiredFields(wrapper);
+    await header.get('a[href="/plots/dacha"]').trigger('click');
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/plots/dacha');
+    });
+    expect(updatePlot).not.toHaveBeenCalled();
+    expect(await repository.getPlot('dacha')).toEqual(before);
     wrapper.unmount();
   });
 
@@ -210,7 +252,10 @@ describe('PlotEditForm', () => {
     expect(wrapper.text()).toContain(
       'Не удалось загрузить участок для редактирования',
     );
-    expect(wrapper.find('a[href="/plots/dacha"]').exists()).toBe(true);
+    expect(wrapper.findAll('a[href="/plots/dacha"]')).toHaveLength(1);
+    expect(
+      wrapper.get('header a[href="/plots/dacha"]').attributes('aria-label'),
+    ).toBe('К участку');
     expect(wrapper.text()).not.toContain('Удалить участок');
     expect(wrapper.find('form').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('private details');
@@ -221,13 +266,21 @@ describe('PlotEditForm', () => {
   it('shows not found instead of editable fields for an unknown plot', async () => {
     const repository = new MockGardenRepository();
     const updatePlot = vi.spyOn(repository, 'updatePlot');
-    const { wrapper } = await mountForm(repository, 'unknown');
+    const { wrapper, router } = await mountForm(repository, 'unknown');
     expect(wrapper.text()).toContain('Участок не найден');
     expect(wrapper.text()).not.toContain('Удалить участок');
-    expect(wrapper.find('a[href="/garden"]').exists()).toBe(true);
+    expect(wrapper.findAll('a[href="/garden"]')).toHaveLength(1);
+    const back = wrapper.get('header a[href="/garden"]');
+    expect(back.attributes('aria-label')).toBe('К списку участков');
     expect(wrapper.find('form').exists()).toBe(false);
     expect(wrapper.find('button[type="submit"]').exists()).toBe(false);
     expect(updatePlot).not.toHaveBeenCalled();
+
+    await back.trigger('click');
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/garden');
+    });
     wrapper.unmount();
   });
 
@@ -272,6 +325,8 @@ describe('PlotEditForm', () => {
     expect(
       wrapper.find('button[type="submit"]').attributes('disabled'),
     ).toBeDefined();
+    expect(headerBackButton(wrapper).props('disabled')).toBe(true);
+    expect(headerBackButton(wrapper).classes()).toContain('v-btn--disabled');
     expect(wrapper.findComponent(VAutocomplete).props('disabled')).toBe(true);
     expect(
       wrapper
@@ -406,6 +461,8 @@ describe('PlotEditForm', () => {
     await flushPromises();
     expect(dialogButton(dialog, 'Удалить').disabled).toBe(true);
     expect(dialogButton(dialog, 'Отмена').disabled).toBe(true);
+    expect(headerBackButton(wrapper).props('disabled')).toBe(true);
+    expect(headerBackButton(wrapper).classes()).toContain('v-btn--disabled');
     expect(
       wrapper.find('button[type="submit"]').attributes('disabled'),
     ).toBeDefined();

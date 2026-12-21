@@ -131,9 +131,24 @@ test('shows an app-wide error above the dialog at 390 px and deletes the last pl
   await expect(confirm).toBeEnabled();
   await expect(cancel).toBeEnabled();
   await expect(page).toHaveURL(/\/plots\/home\/edit$/);
+  const headerBar = page.getByRole('group', { name: 'Действия экрана' });
+  const headerBarBox = await headerBar.boundingBox();
+  if (!headerBarBox) {
+    throw new Error('Missing detail header bar bounds');
+  }
   await expect
     .poll(async () => (await notification.boundingBox())?.y)
-    .toBeLessThanOrEqual(16);
+    .toBeLessThanOrEqual(headerBarBox.y + headerBarBox.height + 16);
+  const [notificationBox, dialogTitleBox] = await Promise.all([
+    notification.boundingBox(),
+    dialog.getByText('Удалить участок?', { exact: true }).boundingBox(),
+  ]);
+  if (!notificationBox || !dialogTitleBox) {
+    throw new Error('Missing notification or dialog title bounds');
+  }
+  expect(notificationBox.y + notificationBox.height).toBeLessThanOrEqual(
+    dialogTitleBox.y,
+  );
   await notification
     .getByRole('button', { name: 'Закрыть уведомление' })
     .click({ trial: true });

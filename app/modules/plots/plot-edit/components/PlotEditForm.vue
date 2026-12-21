@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router';
 import type { Plot, PlotLocation } from '~/domain/garden';
 import { usePlotsStore } from '~/modules/plots/garden/store';
+import DetailHeader from '~/shared/components/DetailHeader.vue';
 import PlotLocationSearch from '~/shared/components/PlotLocationSearch.vue';
 import { formatPlotLocation } from '~/shared/plot-location';
 
@@ -20,7 +21,18 @@ const showDeleteDialog = shallowRef(false);
 const deleteTitleId = useId();
 const deleteDescriptionId = useId();
 const isMutating = computed(() => store.isUpdating || store.isDeleting);
-const detailsRoute = computed(() => `/plots/${plotId}`);
+const detailsRoute = computed(() => `/plots/${encodeURIComponent(plotId)}`);
+const isNotFound = computed(
+  () => !isLoading.value && !hasLoadError.value && !plot.value,
+);
+const backTo = computed(() =>
+  isNotFound.value ? '/garden' : detailsRoute.value,
+);
+const backLabel = computed(() =>
+  isNotFound.value
+    ? t('pages.editPlot.backToGarden')
+    : t('pages.editPlot.backToPlot'),
+);
 let isActive = true;
 
 onScopeDispose(() => {
@@ -105,34 +117,29 @@ async function cancel(): Promise<void> {
 
 <template>
   <div>
+    <DetailHeader :title="$t('pages.editPlot.title')">
+      <template #leading>
+        <v-btn
+          icon="mdi-arrow-left"
+          :to="backTo"
+          :active="false"
+          variant="text"
+          color="blue-grey-darken-2"
+          :min-width="44"
+          :min-height="44"
+          :disabled="isMutating"
+          :aria-label="backLabel"
+        />
+      </template>
+    </DetailHeader>
     <div v-if="isLoading" class="d-flex align-center ga-3 py-4">
       <v-progress-circular color="primary" indeterminate size="28" />
       <span>{{ $t('pages.editPlot.loading') }}</span>
     </div>
-    <div v-else-if="hasLoadError">
-      <v-alert type="error" variant="tonal" class="mb-4">
-        {{ $t('pages.editPlot.loadError') }}
-      </v-alert>
-      <v-btn
-        :to="detailsRoute"
-        color="primary"
-        prepend-icon="mdi-arrow-left"
-        :min-height="44"
-      >
-        {{ $t('pages.editPlot.backToPlot') }}
-      </v-btn>
-    </div>
-    <div v-else-if="!plot">
-      <p class="mb-4">{{ $t('pages.editPlot.notFound') }}</p>
-      <v-btn
-        to="/garden"
-        color="primary"
-        prepend-icon="mdi-arrow-left"
-        :min-height="44"
-      >
-        {{ $t('pages.editPlot.backToGarden') }}
-      </v-btn>
-    </div>
+    <v-alert v-else-if="hasLoadError" type="error" variant="tonal" class="mb-4">
+      {{ $t('pages.editPlot.loadError') }}
+    </v-alert>
+    <p v-else-if="!plot" class="mb-4">{{ $t('pages.editPlot.notFound') }}</p>
     <form v-else novalidate @submit.prevent="submit">
       <v-text-field
         v-model="name"
