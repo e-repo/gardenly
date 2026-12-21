@@ -12,6 +12,11 @@ const { t } = useI18n();
 const title = computed(() =>
   [props.culture.name, props.plant.variety].filter(Boolean).join(' '),
 );
+const plantName = computed(() => props.plant.customName || title.value);
+const historyRoute = computed(
+  () =>
+    `/plots/${encodeURIComponent(props.plant.plotId)}/history?plantId=${encodeURIComponent(props.plant.id)}`,
+);
 const editRoute = computed(
   () =>
     `/plots/${encodeURIComponent(props.plant.plotId)}/plants/${encodeURIComponent(props.plant.id)}/edit`,
@@ -44,19 +49,29 @@ const meta = computed(() => {
       {{ meta }}
     </v-list-item-subtitle>
     <template #append>
-      <v-btn
-        icon="mdi-pencil-outline"
-        :to="editRoute"
-        :aria-label="
-          $t('pages.plotDetails.editPlant', {
-            name: props.plant.customName || title,
-          })
-        "
-        variant="text"
-        color="blue-grey-darken-2"
-        :min-width="44"
-        :min-height="44"
-      />
+      <div class="d-flex align-center">
+        <v-btn
+          icon="mdi-history"
+          :to="historyRoute"
+          :aria-label="
+            $t('pages.plotDetails.plantHistory', { name: plantName })
+          "
+          aria-haspopup="dialog"
+          variant="text"
+          color="blue-grey-darken-2"
+          :min-width="44"
+          :min-height="44"
+        />
+        <v-btn
+          icon="mdi-pencil-outline"
+          :to="editRoute"
+          :aria-label="$t('pages.plotDetails.editPlant', { name: plantName })"
+          variant="text"
+          color="blue-grey-darken-2"
+          :min-width="44"
+          :min-height="44"
+        />
+      </div>
     </template>
   </v-list-item>
 </template>

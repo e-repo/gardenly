@@ -7,11 +7,11 @@ import CareRecordDialog from './CareRecordDialog.vue';
 import CarePeriodField from './CarePeriodField.vue';
 import CareTimeline from './CareTimeline.vue';
 
-const props = defineProps<{ plot: Plot }>();
+const props = defineProps<{ plot: Plot; initialPlantId?: string }>();
 const repository = useGardenRepository();
 const { t } = useI18n();
 const period = shallowRef<CarePeriod>();
-const plantId = shallowRef<string | null>(null);
+const plantId = shallowRef<string | null>(props.initialPlantId || null);
 const plants = shallowRef<Map<string, string>>();
 const dialog = shallowRef<{ record?: CareRecord }>();
 const plantError = shallowRef(false);
@@ -21,11 +21,33 @@ const { page, failed, reload, loadMore } = useCareRecords(
   plantId,
   period,
 );
+let plantsRequestId = 0;
+let active = true;
+onScopeDispose(() => {
+  active = false;
+});
+watch(
+  () => props.initialPlantId,
+  (nextPlantId) => {
+    const normalized = nextPlantId || null;
+    plantId.value =
+      normalized !== null && plants.value && !plants.value.has(normalized)
+        ? null
+        : normalized;
+  },
+);
 async function loadPlants() {
+  const requestId = ++plantsRequestId;
   plantError.value = false;
   try {
-    plants.value = await loadPlantOptions(repository, props.plot.id, t);
+    const loaded = await loadPlantOptions(repository, props.plot.id, t);
+    if (!active || requestId !== plantsRequestId) return;
+    plants.value = loaded;
+    if (plantId.value !== null && !loaded.has(plantId.value)) {
+      plantId.value = null;
+    }
   } catch {
+    if (!active || requestId !== plantsRequestId) return;
     plantError.value = true;
   }
 }
@@ -79,6 +101,7 @@ onMounted(loadPlants);
       <CareRecordDialog
         v-if="dialog && plants"
         :record="dialog.record"
+        :default-plant-id="dialog.record ? undefined : plantId"
         :plot="plot"
         :plants="plants"
         @saved="saved"

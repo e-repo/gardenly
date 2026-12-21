@@ -38,12 +38,16 @@ vi.stubGlobal('visualViewport', {
 afterEach(() => {
   vi.useRealTimers();
 });
-async function mountHistory(repository: GardenRepository, plotId = 'dacha') {
+async function mountHistory(
+  repository: GardenRepository,
+  plotId = 'dacha',
+  initialPlantId?: string,
+) {
   repositoryRef.current = repository;
   const plot = await repository.getPlot(plotId);
   if (!plot) throw new Error('Missing test plot');
   const wrapper = mount(CareHistoryCard, {
-    props: { plot },
+    props: { plot, initialPlantId },
     attachTo: document.body,
     global: {
       plugins: [
@@ -237,6 +241,85 @@ describe('History filters', () => {
     );
     expect(wrapper.getComponent(VSelect).props('items')).toHaveLength(1);
   });
+
+  it('opens with a preselected initialPlantId newest first and allows changing or clearing the filter', async () => {
+    const repo = new MockGardenRepository();
+    await repo.createCareRecord('dacha', {
+      type: 'watering',
+      plantId: 'apple-antonovka',
+      performedDate: '2025-03-01',
+    });
+    await repo.createCareRecord('dacha', {
+      type: 'pruning',
+      plantId: 'apple-antonovka',
+      performedDate: '2026-05-10',
+    });
+    const read = vi.spyOn(repo, 'getCareRecordsPage');
+    const wrapper = await mountHistory(repo, 'dacha', 'apple-antonovka');
+    const select = wrapper.getComponent(VSelect);
+    expect(select.props('modelValue')).toBe('apple-antonovka');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(
+      'dacha',
+      expect.objectContaining({
+        plantId: 'apple-antonovka',
+        period: undefined,
+      }),
+    );
+    expect(
+      wrapper
+        .findAll('[role="listitem"] time')
+        .map((el) => el.attributes('datetime')),
+    ).toEqual(['2026-05-10', '2026-04-20T07:45:00Z', '2025-03-01']);
+
+    select.vm.$emit('update:modelValue', 'cherry-molodezhnaya');
+    await flushPromises();
+    expect(wrapper.findAll('[role="listitem"]')).toHaveLength(1);
+    expect(wrapper.text()).toContain('Осмотр');
+
+    select.vm.$emit('update:modelValue', null);
+    await flushPromises();
+    expect(wrapper.findAll('[role="listitem"]')).toHaveLength(5);
+  });
+
+  it('falls back to all records when initialPlantId is unknown or belongs to another plot', async () => {
+    const repo = new MockGardenRepository();
+    const foreignPlant = await repo.createPlant({
+      plotId: 'home',
+      cultureId: 'apple',
+      variety: 'Антоновка',
+      plantedYear: 2020,
+    });
+
+    const unknownWrapper = await mountHistory(repo, 'dacha', 'unknown-plant');
+    expect(unknownWrapper.getComponent(VSelect).props('modelValue')).toBeNull();
+    expect(unknownWrapper.findAll('[role="listitem"]')).toHaveLength(3);
+    unknownWrapper.unmount();
+
+    const foreignWrapper = await mountHistory(repo, 'dacha', foreignPlant.id);
+    expect(foreignWrapper.getComponent(VSelect).props('modelValue')).toBeNull();
+    expect(foreignWrapper.findAll('[role="listitem"]')).toHaveLength(3);
+  });
+
+  it('syncs the filter when initialPlantId changes while open', async () => {
+    const repo = new MockGardenRepository();
+    const wrapper = await mountHistory(repo, 'dacha', 'apple-antonovka');
+    expect(wrapper.getComponent(VSelect).props('modelValue')).toBe(
+      'apple-antonovka',
+    );
+    await wrapper.setProps({ initialPlantId: 'cherry-molodezhnaya' });
+    await flushPromises();
+    expect(wrapper.getComponent(VSelect).props('modelValue')).toBe(
+      'cherry-molodezhnaya',
+    );
+    expect(wrapper.findAll('[role="listitem"]')).toHaveLength(1);
+    expect(wrapper.text()).toContain('Осмотр');
+
+    await wrapper.setProps({ initialPlantId: 'missing-plant' });
+    await flushPromises();
+    expect(wrapper.getComponent(VSelect).props('modelValue')).toBeNull();
+    expect(wrapper.findAll('[role="listitem"]')).toHaveLength(3);
+  });
 });
 
 describe('History pagination', () => {
@@ -368,10 +451,11 @@ describe('Manual care form', () => {
       .vm.$emit('update:modelValue', 'apple-antonovka');
     await applyDay(wrapper);
     const form = await openForm(wrapper);
-    wrapper
+    const selects = wrapper
       .getComponent(CareRecordDialog)
-      .getComponent(VSelect)
-      .vm.$emit('update:modelValue', 'watering');
+      .findAllComponents(VSelect);
+    selects[0]?.vm.$emit('update:modelValue', 'watering');
+    selects[1]?.vm.$emit('update:modelValue', null);
     await form.trigger('submit');
     await flushPromises();
     expect(useErrorNotificationsStore().currentNotification?.messageKey).toBe(
@@ -478,5 +562,86 @@ describe('Manual care form', () => {
       false,
     );
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(2);
+  });
+
+  it('prefills the selected plant filter in the creation form, allows changing it, and preserves edit mode', async () => {
+    vi.setSystemTime(new Date('2026-04-25T10:00:00Z'));
+    const repo = new MockGardenRepository();
+    const create = vi.spyOn(repo, 'createCareRecord');
+    const wrapper = await mountHistory(repo, 'dacha', 'apple-antonovka');
+
+    const form = await openForm(wrapper);
+    const dialogSelects = wrapper
+      .getComponent(CareRecordDialog)
+      .findAllComponents(VSelect);
+    expect(dialogSelects[1]?.props('modelValue')).toBe('apple-antonovka');
+    dialogSelects[0]?.vm.$emit('update:modelValue', 'watering');
+    await form.trigger('submit');
+    await flushPromises();
+    expect(create).toHaveBeenLastCalledWith('dacha', {
+      type: 'watering',
+      performedDate: '2026-04-25',
+      plantId: 'apple-antonovka',
+    });
+    expect(wrapper.getComponent(VSelect).props('modelValue')).toBe(
+      'apple-antonovka',
+    );
+    expect(wrapper.findAll('[role="listitem"]')).toHaveLength(2);
+
+    const changedForm = await openForm(wrapper);
+    const changedSelects = wrapper
+      .getComponent(CareRecordDialog)
+      .findAllComponents(VSelect);
+    expect(changedSelects[1]?.props('modelValue')).toBe('apple-antonovka');
+    changedSelects[0]?.vm.$emit('update:modelValue', 'pruning');
+    changedSelects[1]?.vm.$emit('update:modelValue', 'cherry-molodezhnaya');
+    await changedForm.trigger('submit');
+    await flushPromises();
+    expect(create).toHaveBeenLastCalledWith('dacha', {
+      type: 'pruning',
+      performedDate: '2026-04-25',
+      plantId: 'cherry-molodezhnaya',
+    });
+    expect(wrapper.getComponent(VSelect).props('modelValue')).toBeNull();
+
+    const emptyFilterForm = await openForm(wrapper);
+    const emptySelects = wrapper
+      .getComponent(CareRecordDialog)
+      .findAllComponents(VSelect);
+    expect(emptySelects[1]?.props('modelValue')).toBeNull();
+    await emptyFilterForm
+      .findAll('button')
+      .find((button) => button.text() === 'Отмена')
+      ?.trigger('click');
+    await flushPromises();
+
+    const unlinkedRecord = await repo.createCareRecord('dacha', {
+      type: 'inspection',
+      performedDate: '2026-04-24',
+    });
+    const plot = await repo.getPlot('dacha');
+    if (!plot) throw new Error('Missing test plot');
+    const editorWrapper = mount(CareRecordDialog, {
+      props: {
+        plot,
+        plants: new Map([['apple-antonovka', 'Яблоня Антоновка · у забора']]),
+        record: unlinkedRecord,
+        defaultPlantId: 'apple-antonovka',
+      },
+      attachTo: document.body,
+      global: {
+        plugins: [
+          createPinia(),
+          createVuetify({
+            locale: { locale: 'ru', messages: { ru: vuetifyRu } },
+          }),
+          createI18n({ legacy: false, locale: 'ru', messages: { ru } }),
+        ],
+      },
+    });
+    await flushPromises();
+    expect(
+      editorWrapper.findAllComponents(VSelect)[1]?.props('modelValue'),
+    ).toBeNull();
   });
 });

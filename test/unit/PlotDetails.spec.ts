@@ -282,7 +282,7 @@ describe('PlotDetails edit plot', () => {
 });
 
 describe('PlotDetails edit plant', () => {
-  it('exposes a single accessible edit action for the plant and opens its route', async () => {
+  it('exposes accessible history and edit actions for the plant and opens the edit route', async () => {
     const repository = new MockGardenRepository();
     const plantId = 'tomato-byche-serdtse';
     await repository.updatePlant(plantId, {
@@ -301,30 +301,75 @@ describe('PlotDetails edit plant', () => {
     await panel.trigger('click');
     await flushPromises();
 
-    const path = `/plots/dacha/plants/${plantId}/edit`;
+    const historyPath = `/plots/dacha/history?plantId=${plantId}`;
+    const editPath = `/plots/dacha/plants/${plantId}/edit`;
     const section = wrapper.get('.v-expansion-panel--active');
-    const link = section.get(`a[href="${path}"]`);
-    expect(link.attributes('aria-label')).toBe(
+    const historyLink = section.get(`a[href="${historyPath}"]`);
+    const editLink = section.get(`a[href="${editPath}"]`);
+    expect(historyLink.attributes('aria-label')).toBe(
+      'История ухода: Тепличные томаты',
+    );
+    expect(historyLink.attributes('aria-haspopup')).toBe('dialog');
+    expect(historyLink.element.nextElementSibling).toBe(editLink.element);
+    expect(editLink.attributes('aria-label')).toBe(
       'Редактировать посадку: Тепличные томаты',
     );
     expect(
       section
         .findAll('a, [role="button"]')
         .filter((control) => control.element !== panel.element),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(section.findAll('.v-expansion-panel-text button')).toHaveLength(0);
     expect(section.text()).toContain('Тепличные томаты');
     expect(section.html()).not.toMatch(/\p{Extended_Pictographic}/u);
-    const action = wrapper
-      .findAllComponents(VBtn)
-      .find((button) => button.props('to') === path);
-    expect(action?.props('icon')).toBe('mdi-pencil-outline');
-    expect(action?.props('minWidth')).toBe(44);
-    expect(action?.props('minHeight')).toBe(44);
 
-    await link.trigger('click');
+    const historyAction = wrapper
+      .findAllComponents(VBtn)
+      .find((button) => button.props('to') === historyPath);
+    expect(historyAction?.props('icon')).toBe('mdi-history');
+    expect(historyAction?.props('minWidth')).toBe(44);
+    expect(historyAction?.props('minHeight')).toBe(44);
+
+    const editAction = wrapper
+      .findAllComponents(VBtn)
+      .find((button) => button.props('to') === editPath);
+    expect(editAction?.props('icon')).toBe('mdi-pencil-outline');
+    expect(editAction?.props('minWidth')).toBe(44);
+    expect(editAction?.props('minHeight')).toBe(44);
+
+    await editLink.trigger('click');
     await flushPromises();
 
-    expect(wrapper.vm.$router.currentRoute.value.path).toBe(path);
+    expect(wrapper.vm.$router.currentRoute.value.path).toBe(editPath);
+  });
+
+  it('opens plant history from the plant row using the plant title when custom name is absent', async () => {
+    const wrapper = await mountDetails(new MockGardenRepository(), 'dacha');
+    await flushPromises();
+    const panel = wrapper
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Огород'));
+    if (!panel) {
+      throw new Error('Missing garden category');
+    }
+    await panel.trigger('click');
+    await flushPromises();
+
+    const plantId = 'tomato-byche-serdtse';
+    const historyPath = `/plots/dacha/history?plantId=${plantId}`;
+    const section = wrapper.get('.v-expansion-panel--active');
+    const historyLink = section.get(`a[href="${historyPath}"]`);
+    expect(historyLink.attributes('aria-label')).toBe(
+      'История ухода: Томат Бычье сердце',
+    );
+    expect(historyLink.attributes('aria-haspopup')).toBe('dialog');
+
+    await historyLink.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.vm.$router.currentRoute.value.path).toBe(
+      '/plots/dacha/history',
+    );
+    expect(wrapper.vm.$router.currentRoute.value.query).toEqual({ plantId });
   });
 });

@@ -4,7 +4,11 @@ import { Touch as vTouch } from 'vuetify/directives';
 import type { Plot } from '~/domain/garden';
 import CareHistoryCard from './CareHistoryCard.vue';
 
-const props = defineProps<{ plot: Plot; open: boolean }>();
+const props = defineProps<{
+  plot: Plot;
+  open: boolean;
+  initialPlantId?: string;
+}>();
 const emit = defineEmits<{ close: [] }>();
 const { width } = useDisplay();
 const drawerWidth = computed(() =>
@@ -81,7 +85,7 @@ function onEscape(event: KeyboardEvent) {
       </template>
       <v-fade-transition>
         <div v-if="open" v-touch="swipe" class="history-body pa-3">
-          <CareHistoryCard :plot="plot" />
+          <CareHistoryCard :plot="plot" :initial-plant-id="initialPlantId" />
         </div>
       </v-fade-transition>
     </v-navigation-drawer>

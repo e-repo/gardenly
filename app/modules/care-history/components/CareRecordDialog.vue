@@ -15,6 +15,7 @@ const props = defineProps<{
   plot: Plot;
   plants: Map<string, string>;
   record?: CareRecord;
+  defaultPlantId?: string | null;
 }>();
 const emit = defineEmits<{ saved: [record: CareRecord]; close: [] }>();
 const { t } = useI18n();
@@ -28,7 +29,9 @@ const date = shallowRef(
   original?.performedDate ?? localCalendarDate(new Date(), timeZone),
 );
 const type = shallowRef<CareWorkType | undefined>(original?.type);
-const plantId = shallowRef(original?.plantId ?? null);
+const plantId = shallowRef(
+  original ? (original.plantId ?? null) : (props.defaultPlantId ?? null),
+);
 const product = shallowRef(original?.productName ?? '');
 const dosage = shallowRef(original?.dosage ?? '');
 const pending = shallowRef(false);
