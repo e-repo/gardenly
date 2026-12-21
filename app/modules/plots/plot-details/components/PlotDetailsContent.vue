@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CultureCategory, Culture, Plant } from '~/domain/garden';
 import PlantListItem from '~/modules/plots/plot-details/components/PlantListItem.vue';
+import { usePlotCategoriesAccordionStore } from '~/modules/plots/plot-details/opened-category-store';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
 import { categoryIcon, cultureCategoryOrder } from '~/modules/plots/plants';
 import DetailHeader from '~/shared/components/DetailHeader.vue';
@@ -10,6 +11,7 @@ import { formatPlotLocation } from '~/shared/plot-location';
 const AUTO_PAGE_LIMIT = 3;
 
 const store = usePlotDetailsStore();
+const openedCategoryStore = usePlotCategoriesAccordionStore();
 
 const orderedSummaries = computed(() =>
   cultureCategoryOrder.flatMap((category) => {
@@ -20,17 +22,35 @@ const orderedSummaries = computed(() =>
   }),
 );
 
-const openedCategory = shallowRef<CultureCategory | null>(null);
+const storedCategory = computed<CultureCategory | null>(() => {
+  const plotId = store.plot?.id;
+  return plotId ? openedCategoryStore.getOpenedCategory(plotId) : null;
+});
+
+const openedCategory = computed<CultureCategory | null>(() => {
+  const category = storedCategory.value;
+  if (!category) {
+    return null;
+  }
+  return orderedSummaries.value.some((summary) => summary.category === category)
+    ? category
+    : null;
+});
+
 const autoLoadedPages = ref<Partial<Record<CultureCategory, number>>>({});
 
 function onPanelChange(value: unknown): void {
+  const plotId = store.plot?.id;
+  if (!plotId) {
+    return;
+  }
   const next =
     typeof value === 'string' &&
     (cultureCategoryOrder as readonly string[]).includes(value)
       ? (value as CultureCategory)
       : null;
   const target = next ?? openedCategory.value;
-  openedCategory.value = next;
+  openedCategoryStore.setOpenedCategory(plotId, next);
 
   if (target) {
     void nextTick(() => {
@@ -48,22 +68,28 @@ function onPanelChange(value: unknown): void {
 
 watch(
   () => {
-    const category = openedCategory.value;
-    if (!category) {
-      return { category: null, hasSummary: false, hasState: false };
+    const plotId = store.plot?.id ?? null;
+    const category = storedCategory.value;
+    if (!plotId || store.isLoading || !category) {
+      return {
+        plotId,
+        category: null,
+        hasSummary: false,
+        hasState: false,
+      };
     }
-    const hasSummary = store.categorySummaries.some(
+    const hasSummary = orderedSummaries.value.some(
       (summary) => summary.category === category,
     );
     const hasState = store.categoryPlants[category] !== undefined;
-    return { category, hasSummary, hasState };
+    return { plotId, category, hasSummary, hasState };
   },
-  ({ category, hasSummary, hasState }) => {
-    if (!category) {
+  ({ plotId, category, hasSummary, hasState }) => {
+    if (!plotId || !category) {
       return;
     }
     if (!hasSummary) {
-      openedCategory.value = null;
+      openedCategoryStore.setOpenedCategory(plotId, null);
       return;
     }
     if (!hasState) {
@@ -71,6 +97,7 @@ watch(
       void store.loadCategory(category);
     }
   },
+  { immediate: true },
 );
 
 function sectionState(category: CultureCategory) {

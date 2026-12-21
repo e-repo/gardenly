@@ -5,6 +5,7 @@ import { toRaw } from 'vue';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type { GardenRepository, PlotLocation } from '~/domain/garden';
 import { usePlotsStore } from '~/modules/plots/garden/store';
+import { usePlotCategoriesAccordionStore } from '~/modules/plots/plot-details/opened-category-store';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const { repositoryRef } = vi.hoisted(() => ({
@@ -38,6 +39,7 @@ function repositoryWith(
 }
 
 beforeEach(() => {
+  localStorage.clear();
   setActivePinia(createPinia());
 });
 
@@ -373,5 +375,25 @@ describe('plots store deletePlot', () => {
 
     expect(store.plots.map(({ id }) => id)).toEqual(['home']);
     expect(Object.keys(store.weatherByPlotId)).toEqual(['home']);
+  });
+
+  it('clears persisted accordion state only after successful deletion', async () => {
+    const repository = new MockGardenRepository();
+    vi.spyOn(repository, 'deletePlot').mockRejectedValueOnce(
+      new Error('failure'),
+    );
+    useRepository(repository);
+    const store = usePlotsStore();
+    const accordion = usePlotCategoriesAccordionStore();
+    accordion.setOpenedCategory('dacha', 'fruit-berry');
+    accordion.setOpenedCategory('home', 'flower');
+
+    expect(await store.deletePlot('dacha')).toBe(false);
+    expect(accordion.getOpenedCategory('dacha')).toBe('fruit-berry');
+    expect(accordion.getOpenedCategory('home')).toBe('flower');
+
+    expect(await store.deletePlot('dacha')).toBe(true);
+    expect(accordion.getOpenedCategory('dacha')).toBeNull();
+    expect(accordion.getOpenedCategory('home')).toBe('flower');
   });
 });

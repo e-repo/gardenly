@@ -6,6 +6,7 @@ import type {
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
+import { usePlotCategoriesAccordionStore } from '~/modules/plots/plot-details/opened-category-store';
 import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 
 const createPlotErrorKey = 'notifications.errors.createPlot';
@@ -125,6 +126,7 @@ export const usePlotsStore = defineStore('plots', () => {
 
     try {
       await repository.deletePlot(id);
+      usePlotCategoriesAccordionStore().clearPlot(id);
       activeLoadDeletions?.add(id);
       plots.value = plots.value.filter((plot) => plot.id !== id);
       weatherByPlotId.value = Object.fromEntries(

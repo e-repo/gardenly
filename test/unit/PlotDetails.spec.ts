@@ -1,7 +1,7 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -11,6 +11,7 @@ import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type { GardenRepository, PlotLocation } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
 import PlotDetails from '~/modules/plots/plot-details/components/PlotDetails.vue';
+import { usePlotCategoriesAccordionStore } from '~/modules/plots/plot-details/opened-category-store';
 import { usePlotDetailsStore } from '~/modules/plots/plot-details/store';
 
 const { repositoryRef } = vi.hoisted(() => ({
@@ -77,12 +78,18 @@ async function mountDetails(repository: GardenRepository, plotId: string) {
   });
 }
 
-describe('PlotDetails', () => {
-  beforeEach(() => {
-    repositoryRef.current = null;
-    vi.setSystemTime(new Date('2026-11-22T12:00:00Z'));
-  });
+beforeEach(() => {
+  localStorage.clear();
+  scrollIntoViewMock.mockClear();
+  repositoryRef.current = null;
+  vi.setSystemTime(new Date('2026-11-22T12:00:00Z'));
+});
 
+afterEach(() => {
+  localStorage.clear();
+});
+
+describe('PlotDetails', () => {
   it('shows a loading indicator while data is loading', async () => {
     const wrapper = await mountDetails(new MockGardenRepository(), 'dacha');
 
@@ -485,5 +492,128 @@ describe('PlotDetails edit plant', () => {
     expect(wrapper.findAll('.v-expansion-panel--active')).toHaveLength(0);
     expect(wrapper.text()).not.toContain('Огород');
     expect(scrollIntoViewMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PlotDetails accordion persistence', () => {
+  it('restores the expanded category and loads its plants without scrolling on remount', async () => {
+    const repository = new MockGardenRepository();
+    const first = await mountDetails(repository, 'dacha');
+    await flushPromises();
+
+    const gardenPanel = first
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Огород'));
+    if (!gardenPanel) {
+      throw new Error('Missing garden category');
+    }
+    await gardenPanel.trigger('click');
+    await flushPromises();
+    first.unmount();
+
+    scrollIntoViewMock.mockClear();
+
+    const second = await mountDetails(repository, 'dacha');
+    await flushPromises();
+
+    const active = second.findAll('.v-expansion-panel--active');
+    expect(active).toHaveLength(1);
+    expect(active[0]?.text()).toContain('Огород');
+    expect(active[0]?.text()).toContain('Томат Бычье сердце');
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+    second.unmount();
+  });
+
+  it('persists the collapsed state after collapsing an expanded category', async () => {
+    const repository = new MockGardenRepository();
+    const first = await mountDetails(repository, 'dacha');
+    await flushPromises();
+
+    const gardenPanel = first
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Огород'));
+    if (!gardenPanel) {
+      throw new Error('Missing garden category');
+    }
+    await gardenPanel.trigger('click');
+    await flushPromises();
+    await gardenPanel.trigger('click');
+    await flushPromises();
+    first.unmount();
+
+    const second = await mountDetails(repository, 'dacha');
+    await flushPromises();
+
+    expect(second.findAll('.v-expansion-panel--active')).toHaveLength(0);
+    expect(second.text()).not.toContain('Томат Бычье сердце');
+    second.unmount();
+  });
+
+  it('stores expanded categories independently per plot', async () => {
+    const repository = new MockGardenRepository();
+    await repository.createPlant({
+      plotId: 'home',
+      cultureId: 'rose',
+      variety: 'Фламентанц',
+      plantedYear: 2020,
+    });
+
+    const dachaFirst = await mountDetails(repository, 'dacha');
+    await flushPromises();
+    await dachaFirst
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Огород'))
+      ?.trigger('click');
+    await flushPromises();
+    dachaFirst.unmount();
+
+    const homeFirst = await mountDetails(repository, 'home');
+    await flushPromises();
+    expect(homeFirst.findAll('.v-expansion-panel--active')).toHaveLength(0);
+    await homeFirst
+      .findAll('.v-expansion-panel-title')
+      .find((title) => title.text().includes('Цветы'))
+      ?.trigger('click');
+    await flushPromises();
+    homeFirst.unmount();
+
+    const dachaSecond = await mountDetails(repository, 'dacha');
+    await flushPromises();
+    expect(dachaSecond.get('.v-expansion-panel--active').text()).toContain(
+      'Томат Бычье сердце',
+    );
+    dachaSecond.unmount();
+
+    const homeSecond = await mountDetails(repository, 'home');
+    await flushPromises();
+    expect(homeSecond.get('.v-expansion-panel--active').text()).toContain(
+      'Роза Фламентанц',
+    );
+    homeSecond.unmount();
+  });
+
+  it('falls back to collapsed and clears stale storage when the saved category is unavailable', async () => {
+    const repository = new MockGardenRepository();
+    await repository.deletePlant('tomato-byche-serdtse');
+    localStorage.setItem(
+      'gardenly.plotDetails.openedCategories',
+      JSON.stringify({ dacha: 'vegetable-garden' }),
+    );
+
+    const wrapper = await mountDetails(repository, 'dacha');
+    await flushPromises();
+
+    expect(wrapper.findAll('.v-expansion-panel--active')).toHaveLength(0);
+    expect(wrapper.text()).not.toContain('Не удалось загрузить');
+    expect(
+      usePlotCategoriesAccordionStore().getOpenedCategory('dacha'),
+    ).toBeNull();
+    expect(
+      JSON.parse(
+        localStorage.getItem('gardenly.plotDetails.openedCategories') ?? '{}',
+      ),
+    ).toEqual({});
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });

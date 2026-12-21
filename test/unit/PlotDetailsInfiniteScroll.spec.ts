@@ -1,7 +1,7 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -130,6 +130,9 @@ function twoCategoryRepository(pagesCount: number): GardenRepository {
 }
 
 describe('PlotDetails infinite scroll', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
   it('hides the loader after the only page is loaded', async () => {
     const wrapper = await mountDetails(new MockGardenRepository());
     await settle(50);
