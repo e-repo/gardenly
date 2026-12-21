@@ -1,0 +1,2020 @@
+openapi: 3.0.3
+info:
+  title: Gardenly API
+  version: 0.1.0
+  description: |
+    Черновик HTTP/JSON-контракта backend для приложения «Персональный агроном» (Gardenly),
+    собранный по текущим клиентским репозиториям (`GardenRepository` и `GeocodingRepository`)
+    и предметной модели (`app/domain/garden.ts`, `app/domain/geocoding.ts`).
+
+    ### Соответствие Google AIP (см. `openspec/constitution.md`, раздел 11)
+    - **AIP-121 (Resource-oriented design):** ресурсная иерархия, стандартные методы
+      `Get`/`List`/`Create`/`Update`/`Delete`; у каждого ресурса определён минимум `Get`
+      (и `List`, кроме singleton).
+    - **AIP-122 (Resource names):** сегменты коллекций в `camelCase` во множественном числе
+      (`plots`, `cultures`, `plants`, `monthlyPlans`, `tasks`, `careRecords`, `locations`);
+      алиас `users/me` для текущего аутентифицированного пользователя.
+    - **AIP-127, AIP-131..135 (Standard methods):** `GET` (Get/List), `POST` (Create),
+      `PATCH` + `updateMask` (Update, без `PUT`), `DELETE` + `force` для каскадного удаления
+      родителя (AIP-135).
+    - **AIP-136 (Custom methods):** суффикс `:verb` в `camelCase` (`:summarize`, `:complete`,
+      `:search`), `GET` для чтения и `POST` для операций с побочными эффектами.
+    - **AIP-156 (Singleton resources):** `GET /v1/plots/{plotId}/weather` — read-only singleton
+      без `Create`/`Update`/`Delete`.
+    - **AIP-158 (Pagination):** единые `pageSize`, `pageToken`, `nextPageToken` на всех
+      коллекциях; `pageSize > max` приводится к максимуму (а не отклоняется), отрицательные
+      и нецелые значения отклоняются с `INVALID_ARGUMENT`.
+    - **AIP-160 (Filtering):** единый query-параметр `filter` на методах `List` вместо
+      разрозненных filter-параметров.
+    - **AIP-185 (Versioning):** мажорная версия `/v1` в префиксе пути (до стабилизации может
+      публиковаться под `/v1alpha` или `/v1beta`).
+    - **AIP-193 (Errors):** единый HTTP/1.1+JSON формат `google.rpc.Status` с обязательным
+      `ErrorInfo`; проверка `PERMISSION_DENIED` выполняется до проверки `NOT_FOUND`.
+
+    ### Форматы данных (см. `openspec/constitution.md`, раздел 11)
+    - **Моменты времени:** строки RFC 3339 в UTC с точностью до секунд (`YYYY-MM-DDTHH:mm:ssZ`),
+      без дробных секунд и смещений.
+    - **Календарные даты:** строки `YYYY-MM-DD` без времени и часового пояса; локальный день
+      вычисляется сервером в IANA-часовом поясе участка (`PlotLocation.timezone`).
+    - **Идентификаторы:** непрозрачные строки (UUID на backend); исключение — числовой
+      `PlotLocation.geonameId`.
+
+    ### Зафиксированные расхождения с AIP (унаследованы от текущих клиентских контрактов)
+    1. **AIP-122 (идентификаторы вместо `name`):** ресурсы используют `id` + `*Id`-ссылки и
+       `name` для пользовательского названия (`Plot.name`, `Culture.name`), а не ресурсное имя
+       `name: "plots/{plot}"` + `displayName`.
+    2. **AIP-122 (плоские URI одиночных дочерних ресурсов):** `GET/PATCH/DELETE /v1/plants/{plantId}`,
+       `GET /v1/tasks/{taskId}`, `POST /v1/tasks/{taskId}:complete`,
+       `GET/PATCH /v1/careRecords/{careRecordId}` доступны по верхнеуровневому UUID без `plotId`
+       в пути, чтобы `HttpGardenRepository` реализовывал текущий `GardenRepository` без изменения
+       сигнатур. При желании можно перейти на иерархические пути `/v1/plots/{plotId}/...`,
+       добавив `plotId` в сигнатуры репозитория.
+    3. **AIP-121 (разные схемы задачи):** `POST /v1/plots/{plotId}/tasks` возвращает `Task`,
+       `GET /v1/plots/{plotId}/tasks` — `MonthlyTask`, `GET /v1/tasks/{taskId}` — `TaskDetails`.
+       Для строгого AIP-121 в будущем их можно объединить в единый ресурс `Task` с `view` (AIP-157).
+    4. **AIP-142 (имена временных полей):** сохранены текущие имена из `app/domain/garden.ts`
+       (`createdAt`, `performedAt`, `start`/`end`) вместо `createTime`, `performTime`,
+       `startTime`/`endTime`.
+
+    ### Будущие расширения (пока не входят в репозитории)
+    Аутентификация, SSE-поток обновлений месячного плана, поля правил интервалов обработок
+    (`care-interval-rules`), загрузка фото будут добавляться по мере реализации соответствующих
+    OpenSpec changes.
+
+servers:
+  - url: https://api.gardenly.app
+    description: Production API (планируемый)
+  - url: http://localhost:8080
+    description: Локальный backend для разработки
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Users
+    description: Профиль текущего аутентифицированного пользователя
+  - name: Plots
+    description: Участки пользователя и их текущая погода
+  - name: Cultures
+    description: Общий справочный каталог культур
+  - name: Plants
+    description: Посадки растений в составе участков
+  - name: Tasks
+    description: Месячный план работ, погодные рекомендации и завершение задач
+  - name: CareRecords
+    description: История выполненных работ и ручное внесение ухода
+  - name: Locations
+    description: Поиск населённых пунктов для локации участка
+
+paths:
+  /v1/users/me:
+    get:
+      tags: [Users]
+      operationId: getCurrentUser
+      summary: Получить профиль текущего пользователя
+      description: |
+        Стандартный `Get` (AIP-131) с алиасом `me` для текущего аутентифицированного
+        пользователя (AIP-122, Resource ID aliases).
+        Соответствует `GardenRepository.getProfile()`.
+      responses:
+        '200':
+          description: Профиль текущего пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plots:
+    get:
+      tags: [Plots]
+      operationId: listPlots
+      summary: Получить список участков пользователя
+      description: |
+        Стандартный `List` (AIP-132, AIP-158) участков текущего пользователя.
+        Соответствует `GardenRepository.getPlots()`.
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Страница участков пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListPlotsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags: [Plots]
+      operationId: createPlot
+      summary: Создать участок
+      description: |
+        Стандартный `Create` (AIP-133). Создаёт новый участок с нормализованным названием
+        (без крайних пробелов) и структурированной локацией.
+        Соответствует `GardenRepository.createPlot(input)`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlotRequest'
+      responses:
+        '201':
+          description: Созданный участок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plots/{plotId}:
+    parameters:
+      - $ref: '#/components/parameters/PlotId'
+
+    get:
+      tags: [Plots]
+      operationId: getPlot
+      summary: Получить участок по идентификатору
+      description: |
+        Стандартный `Get` (AIP-131).
+        Соответствует `GardenRepository.getPlot(id)` (HTTP 404 преобразуется клиентом в `null`).
+      responses:
+        '200':
+          description: Данные участка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plot'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    patch:
+      tags: [Plots]
+      operationId: updatePlot
+      summary: Обновить участок
+      description: |
+        Стандартный `Update` через `PATCH` с поддержкой `updateMask` (AIP-134).
+        Обновляет название и/или структурированную локацию участка.
+        Соответствует `GardenRepository.updatePlot(id, input)`.
+      parameters:
+        - $ref: '#/components/parameters/UpdateMask'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePlotRequest'
+      responses:
+        '200':
+          description: Обновлённый участок
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plot'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      tags: [Plots]
+      operationId: deletePlot
+      summary: Удалить участок
+      description: |
+        Стандартный `Delete` (AIP-135). Удаляет участок и скрывает связанные с ним посадки,
+        задачи, погоду и историю из клиентских чтений (способ хранения — физическое или
+        мягкое удаление — скрыт от клиента).
+        Соответствует `GardenRepository.deletePlot(id)`.
+      parameters:
+        - name: force
+          in: query
+          required: false
+          description: |
+            Каскадное удаление дочерних ресурсов участка (посадок, задач, записей ухода)
+            согласно AIP-135. Если `false` (или не задано) и у участка есть дочерние ресурсы,
+            сервер возвращает `FAILED_PRECONDITION` (HTTP 400).
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '204':
+          description: Участок удалён
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plots/{plotId}/weather:
+    parameters:
+      - $ref: '#/components/parameters/PlotId'
+
+    get:
+      tags: [Plots]
+      operationId: getPlotWeather
+      summary: Получить текущую погоду участка
+      description: |
+        Read-only singleton-ресурс (AIP-156) с текущей погодой для локации участка.
+        Соответствует `GardenRepository.getCurrentWeather(plotId)`
+        (HTTP 404 преобразуется клиентом в `null`).
+      responses:
+        '200':
+          description: Текущая погода участка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeatherForecast'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/cultures:
+    get:
+      tags: [Cultures]
+      operationId: listCultures
+      summary: Получить общий каталог культур
+      description: |
+        Стандартный `List` (AIP-132, AIP-158, AIP-160) справочного каталога культур.
+        Поддерживаемый `filter` (AIP-160):
+        - `category = "fruit-berry"` (допустимые значения `CultureCategory`).
+
+        Соответствует `GardenRepository.getCultures()`.
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          description: Выражение фильтрации AIP-160, например `category = "fruit-berry"`
+          schema:
+            type: string
+          example: category = "fruit-berry"
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Страница справочника культур
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListCulturesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/cultures/{cultureId}:
+    parameters:
+      - $ref: '#/components/parameters/CultureId'
+
+    get:
+      tags: [Cultures]
+      operationId: getCulture
+      summary: Получить культуру из каталога по идентификатору
+      description: |
+        Стандартный `Get` (AIP-121, AIP-131) для ресурса справочника культур.
+        Определён по требованию AIP-121 (минимум `Get` для каждого ресурса); текущий UI
+        загружает каталог целиком через `listCultures`.
+      responses:
+        '200':
+          description: Культура из каталога
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Culture'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plots/{plotId}/plants:
+    parameters:
+      - $ref: '#/components/parameters/PlotId'
+
+    get:
+      tags: [Plants]
+      operationId: listPlants
+      summary: Получить посадки участка постранично
+      description: |
+        Стандартный `List` (AIP-132, AIP-158, AIP-160) посадок участка в стабильном порядке:
+        по названию культуры (`ru`), затем по идентификатору посадки.
+
+        Поддерживаемый `filter` (AIP-160, обход связанного ресурса):
+        - `culture.category = "fruit-berry"` (значения `CultureCategory`).
+
+        Соответствует `GardenRepository.getPlantsByPlotCategory(plotId, category, page)`.
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          description: |
+            Выражение фильтрации AIP-160. Для чтения секции аккордеона передаётся
+            `culture.category = "<CultureCategory>"`.
+          schema:
+            type: string
+          example: culture.category = "fruit-berry"
+        - name: pageSize
+          in: query
+          required: false
+          description: |
+            Максимальное количество посадок на странице (AIP-158).
+            Если не указано или равно `0`, используется значение по умолчанию `10`;
+            значения выше `100` приводятся сервером к `100`; отрицательные и нецелые
+            значения отклоняются с `INVALID_ARGUMENT`.
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 10
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Страница посадок участка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListPlantsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags: [Plants]
+      operationId: createPlant
+      summary: Добавить посадку на участок
+      description: |
+        Стандартный `Create` (AIP-133) посадки в составе указанного участка.
+        Проверяет существование участка и культуры, вхождение сорта в `commonVarieties`,
+        год посадки (`<=` текущего года), количество (`>= 1`) и длину `customName` (3–200 символов).
+        Соответствует `GardenRepository.createPlant(input)`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlantRequest'
+      responses:
+        '201':
+          description: Созданная посадка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plots/{plotId}/plants:summarize:
+    parameters:
+      - $ref: '#/components/parameters/PlotId'
+
+    get:
+      tags: [Plants]
+      operationId: summarizePlants
+      summary: Получить сводку категорий посадок участка
+      description: |
+        Collection-based custom `GET` method (AIP-136) на коллекции посадок участка.
+        Возвращает непустые категории культур на участке с количеством посадок в каждой,
+        без загрузки самих посадок.
+        Соответствует `GardenRepository.getPlantCategorySummaries(plotId)`.
+      responses:
+        '200':
+          description: Сводка непустых категорий посадок участка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SummarizePlantsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plants/{plantId}:
+    parameters:
+      - $ref: '#/components/parameters/PlantId'
+
+    get:
+      tags: [Plants]
+      operationId: getPlant
+      summary: Получить посадку по идентификатору
+      description: |
+        Стандартный `Get` (AIP-131; плоский URI по `plantId` для совместимости с
+        `GardenRepository.getPlant(id)` — HTTP 404 преобразуется клиентом в `null`).
+      responses:
+        '200':
+          description: Данные посадки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plant'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    patch:
+      tags: [Plants]
+      operationId: updatePlant
+      summary: Обновить посадку
+      description: |
+        Стандартный `Update` через `PATCH` с `updateMask` (AIP-134).
+        Обновляет редактируемые поля существующей посадки, сохраняя неизменными `id`, `plotId`,
+        `cultureId` и `createdAt`. Для очистки необязательных полей (`variety`, `customName`,
+        `plantedYear`, `locationNote`) соответствующие поля указываются в `updateMask` со
+        значением `null` или отсутствующим значением.
+        Соответствует `GardenRepository.updatePlant(id, input)`.
+      parameters:
+        - $ref: '#/components/parameters/UpdateMask'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePlantRequest'
+      responses:
+        '200':
+          description: Обновлённая посадка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plant'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      tags: [Plants]
+      operationId: deletePlant
+      summary: Удалить посадку
+      description: |
+        Стандартный `Delete` (AIP-135). Исторические записи `CareRecord` сохраняют прежний
+        `plantId` без изменений.
+        Соответствует `GardenRepository.deletePlant(id)`.
+      responses:
+        '204':
+          description: Посадка удалена
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plots/{plotId}/monthlyPlans/{month}:
+    parameters:
+      - $ref: '#/components/parameters/PlotId'
+      - $ref: '#/components/parameters/Month'
+
+    get:
+      tags: [Tasks]
+      operationId: getMonthlyPlan
+      summary: Получить сводку месячного плана участка
+      description: |
+        Стандартный `Get` (AIP-131) для read-only ресурса месячного плана участка за
+        календарный месяц `YYYY-MM` без загрузки задач: статус погодных рекомендаций
+        (`available`, `none`, `unavailable`), общий прогресс по всем задачам месяца
+        (открытым и выполненным) и счётчики открытых задач трёх групп в порядке
+        `weather-open`, `weather-waiting`, `any-weather`.
+        Соответствует `GardenRepository.getMonthlyPlanSummary(plotId, month)`.
+      responses:
+        '200':
+          description: Сводка месячного плана участка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonthlyPlanSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plots/{plotId}/tasks:
+    parameters:
+      - $ref: '#/components/parameters/PlotId'
+
+    get:
+      tags: [Tasks]
+      operationId: listTasks
+      summary: Получить страницу задач участка (месячный план по группе)
+      description: |
+        Стандартный `List` (AIP-132, AIP-158, AIP-160) задач участка в порядке плановой даты
+        (`YYYY-MM-DD`) и идентификатора.
+
+        Поддерживаемые условия в `filter` (AIP-160, объединяются через `AND`):
+        - `date >= "YYYY-MM-DD"` и `date <= "YYYY-MM-DD"` — границы календарного месяца;
+        - `status = "open"` — только открытые задачи (выполненные скрыты в плане);
+        - `weatherGroup = "weather-open" | "weather-waiting" | "any-weather"`.
+
+        При продолжении пагинации по `pageToken` сохраняется снимок порядка даже при
+        изменении прогноза; токен от другого участка или `filter` отклоняется с `INVALID_ARGUMENT`.
+        Соответствует `GardenRepository.getMonthlyTasks(plotId, month, page)`.
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          description: |
+            Выражение фильтрации AIP-160 по полям `date`, `status` и `weatherGroup`.
+          schema:
+            type: string
+          example: >-
+            date >= "2026-05-01" AND date <= "2026-05-31" AND status = "open" AND weatherGroup =
+            "weather-open"
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Страница открытых задач выбранной группы
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListTasksResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags: [Tasks]
+      operationId: createTask
+      summary: Создать пользовательскую задачу
+      description: |
+        Стандартный `Create` (AIP-133) пользовательской задачи (`source: user`, `type: other`,
+        `status: open`) в плане выбранного участка на указанную календарную дату.
+        Соответствует `GardenRepository.createTask(input)`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+      responses:
+        '201':
+          description: Созданная пользовательская задача
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/tasks/{taskId}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+
+    get:
+      tags: [Tasks]
+      operationId: getTask
+      summary: Получить детали задачи
+      description: |
+        Стандартный `Get` (AIP-131; плоский URI по `taskId`). Возвращает задачу вместе с
+        инструкцией, отображаемым названием связанной посадки (`target`) и активным погодным
+        окном (`weatherWindow`), если задача открыта и окно действует в текущем прогнозе.
+        Соответствует `GardenRepository.getTask(id)` (HTTP 404 преобразуется клиентом в `null`).
+      responses:
+        '200':
+          description: Подробные данные задачи
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDetails'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/tasks/{taskId}:complete:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+
+    post:
+      tags: [Tasks]
+      operationId: completeTask
+      summary: Отметить задачу выполненной
+      description: |
+        Resource-based custom `POST` method (AIP-136). Атомарно переводит задачу в статус
+        `completed` и создаёт связанную запись `CareRecord` (`source: task`) с локальной датой
+        участка и точным временем выполнения `performedAt`.
+
+        Операция идемпотентна: повторный вызов для уже завершённой задачи возвращает
+        исходный результат (`task` и `recordId`) без создания дубликата в истории.
+        Для задачи с типом `treatment` обязательны `productName` и `dosage`.
+        Соответствует `GardenRepository.completeTask(id, input)`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteTaskRequest'
+      responses:
+        '200':
+          description: Завершённая задача и идентификатор созданной записи ухода
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskCompletion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/plots/{plotId}/careRecords:
+    parameters:
+      - $ref: '#/components/parameters/PlotId'
+
+    get:
+      tags: [CareRecords]
+      operationId: listCareRecords
+      summary: Получить историю ухода участка постранично
+      description: |
+        Стандартный `List` (AIP-132, AIP-158, AIP-160) выполненных работ участка от новых к
+        старым в стабильном порядке (`performedDate DESC`, `performedAt DESC`, `id ASC`).
+
+        Поддерживаемые условия в `filter` (AIP-160, объединяются через `AND`):
+        - `plantId = "<uuid>"` — фильтр по посадке;
+        - `performedDate >= "YYYY-MM-DD"` и `performedDate <= "YYYY-MM-DD"` — период
+          календарных дат включительно в часовом поясе участка (указываются парой,
+          `start <= end`).
+
+        Соответствует `GardenRepository.getCareRecordsPage(plotId, page)` и
+        `GardenRepository.getCareRecords(plotId)`.
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          description: |
+            Выражение фильтрации AIP-160 по полям `plantId` и `performedDate`.
+          schema:
+            type: string
+          example: >-
+            plantId = "6ba7b810-9dad-11d1-80b4-00c04fd430c8" AND performedDate >= "2026-04-01" AND
+            performedDate <= "2026-05-31"
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Страница записей истории ухода
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListCareRecordsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags: [CareRecords]
+      operationId: createCareRecord
+      summary: Добавить ручную запись о выполненной работе
+      description: |
+        Стандартный `Create` (AIP-133) ручной записи ухода (`source: manual`, без `taskId` и
+        `performedAt`) для существующего участка. Дата `performedDate` не может быть позднее
+        текущего локального дня участка; при указании `plantId` посадка должна принадлежать
+        этому участку; при `type: treatment` обязательны `productName` и `dosage`.
+        Соответствует `GardenRepository.createCareRecord(plotId, input)`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCareRecordRequest'
+      responses:
+        '201':
+          description: Созданная запись ухода
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CareRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/careRecords/{careRecordId}:
+    parameters:
+      - $ref: '#/components/parameters/CareRecordId'
+
+    get:
+      tags: [CareRecords]
+      operationId: getCareRecord
+      summary: Получить запись ухода по идентификатору
+      description: |
+        Стандартный `Get` (AIP-121, AIP-131) записи истории ухода. Определён по требованию
+        AIP-121 (минимум `Get` для каждого ресурса); текущий UI читает записи через
+        `listCareRecords`.
+      responses:
+        '200':
+          description: Запись истории ухода
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CareRecord'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    patch:
+      tags: [CareRecords]
+      operationId: updateCareRecord
+      summary: Обновить ручную запись ухода
+      description: |
+        Стандартный `Update` через `PATCH` с `updateMask` (AIP-134). Обновляет только записи
+        с подтверждённым ручным происхождением (`source: manual`, без `taskId`), сохраняя
+        неизменными `id`, `plotId`, `source` и `createdAt`. Попытка редактировать запись,
+        созданную при завершении задачи, отклоняется с `FAILED_PRECONDITION` (HTTP 400).
+        Допускается сохранение прежнего `plantId` удалённой посадки при изменении остальных полей.
+        Соответствует `GardenRepository.updateCareRecord(id, input)`.
+      parameters:
+        - $ref: '#/components/parameters/UpdateMask'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCareRecordRequest'
+      responses:
+        '200':
+          description: Обновлённая ручная запись ухода
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CareRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/PermissionDenied'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/locations:search:
+    get:
+      tags: [Locations]
+      operationId: searchLocations
+      summary: Найти населённые пункты по поисковой строке
+      description: |
+        Collection-based custom `GET` method (AIP-136, AIP-158) для поиска и нормализации
+        населённых пунктов (в mock-режиме основан на структуре Open-Meteo Geocoding API).
+        Возвращает варианты с полным административным путём, координатами и IANA-часовым поясом.
+        Соответствует `GeocodingRepository.searchLocations(query)`.
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Поисковый запрос (от 2 символов после очистки крайних пробелов)
+          schema:
+            type: string
+            minLength: 2
+          example: Новая Усмань
+        - name: pageSize
+          in: query
+          required: false
+          description: |
+            Максимальное число результатов (AIP-158). По умолчанию `10`; значения выше `10`
+            приводятся к `10`; отрицательные и нецелые значения отклоняются с `INVALID_ARGUMENT`.
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 10
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Страница найденных локаций
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchLocationsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Токен доступа аутентифицированного пользователя
+
+  parameters:
+    PlotId:
+      name: plotId
+      in: path
+      required: true
+      description: Непрозрачный идентификатор участка (UUID на backend)
+      schema:
+        type: string
+        format: uuid
+      example: 550e8400-e29b-41d4-a716-446655440000
+
+    CultureId:
+      name: cultureId
+      in: path
+      required: true
+      description: Идентификатор культуры в общем справочнике
+      schema:
+        type: string
+      example: apple
+
+    PlantId:
+      name: plantId
+      in: path
+      required: true
+      description: Непрозрачный идентификатор посадки (UUID на backend)
+      schema:
+        type: string
+        format: uuid
+      example: 6ba7b810-9dad-11d1-80b4-00c04fd430c8
+
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      description: Непрозрачный идентификатор задачи (UUID на backend)
+      schema:
+        type: string
+        format: uuid
+      example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+
+    CareRecordId:
+      name: careRecordId
+      in: path
+      required: true
+      description: Непрозрачный идентификатор записи ухода (UUID на backend)
+      schema:
+        type: string
+        format: uuid
+      example: f47ac10b-58cc-4372-a567-0e02b2c3d479
+
+    Month:
+      name: month
+      in: path
+      required: true
+      description: Календарный месяц в формате `YYYY-MM`
+      schema:
+        $ref: '#/components/schemas/CalendarMonth'
+
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: |
+        Максимальное количество элементов на странице (AIP-158).
+        Если не указано или равно `0`, используется значение по умолчанию `100`;
+        значения выше `100` приводятся сервером к `100` (без ошибки);
+        отрицательные и нецелые значения отклоняются с `INVALID_ARGUMENT`.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+        default: 100
+
+    PageToken:
+      name: pageToken
+      in: query
+      required: false
+      description: |
+        Непрозрачный URL-безопасный токен следующей страницы, полученный в `nextPageToken`
+        предыдущего ответа (AIP-158). Все остальные параметры запроса должны совпадать.
+      schema:
+        type: string
+
+    UpdateMask:
+      name: updateMask
+      in: query
+      required: false
+      description: |
+        Список обновляемых полей ресурса через запятую (AIP-134, `google.protobuf.FieldMask`),
+        например `name,location` или `*` для полной замены редактируемых полей.
+        Если не передан, обновляются заполненные поля из тела запроса.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Некорректные параметры запроса, ошибка валидации (`INVALID_ARGUMENT`) или нарушение предусловия (`FAILED_PRECONDITION`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 400
+              message: Plant variety does not belong to the selected culture.
+              status: INVALID_ARGUMENT
+              details:
+                - '@type': type.googleapis.com/google.rpc.ErrorInfo
+                  reason: INVALID_PLANT_VARIETY
+                  domain: api.gardenly.app
+                  metadata:
+                    cultureId: apple
+                - '@type': type.googleapis.com/google.rpc.BadRequest
+                  fieldViolations:
+                    - field: variety
+                      description: Variety is not listed in culture.commonVarieties.
+
+    Unauthenticated:
+      description: Отсутствует или недействителен токен аутентификации (`UNAUTHENTICATED`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 401
+              message: Authentication credentials are missing or invalid.
+              status: UNAUTHENTICATED
+              details:
+                - '@type': type.googleapis.com/google.rpc.ErrorInfo
+                  reason: UNAUTHENTICATED
+                  domain: api.gardenly.app
+
+    PermissionDenied:
+      description: Недостаточно прав для доступа к ресурсу (`PERMISSION_DENIED`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 403
+              message: Permission denied for the requested resource.
+              status: PERMISSION_DENIED
+              details:
+                - '@type': type.googleapis.com/google.rpc.ErrorInfo
+                  reason: RESOURCE_ACCESS_DENIED
+                  domain: api.gardenly.app
+
+    NotFound:
+      description: Ресурс не найден (`NOT_FOUND`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 404
+              message: Requested resource was not found.
+              status: NOT_FOUND
+              details:
+                - '@type': type.googleapis.com/google.rpc.ErrorInfo
+                  reason: RESOURCE_NOT_FOUND
+                  domain: api.gardenly.app
+
+    InternalError:
+      description: Внутренняя ошибка сервера (`INTERNAL`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: 500
+              message: An internal server error occurred.
+              status: INTERNAL
+              details:
+                - '@type': type.googleapis.com/google.rpc.ErrorInfo
+                  reason: INTERNAL_ERROR
+                  domain: api.gardenly.app
+
+  schemas:
+    UtcTimestamp:
+      type: string
+      format: date-time
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'
+      description: |
+        Момент времени RFC 3339 в UTC с точностью до секунд (усечённый до секунд,
+        без дробных секунд и смещений часового пояса).
+      example: '2026-05-10T08:30:00Z'
+
+    CalendarDate:
+      type: string
+      format: date
+      pattern: '^\d{4}-\d{2}-\d{2}$'
+      description: Календарная дата предметной области без времени и часового пояса (`YYYY-MM-DD`).
+      example: '2026-05-10'
+
+    CalendarMonth:
+      type: string
+      pattern: '^\d{4}-(0[1-9]|1[0-2])$'
+      description: Календарный месяц в формате `YYYY-MM`.
+      example: '2026-05'
+
+    UserProfile:
+      type: object
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          example: 11111111-2222-4333-8444-555555555555
+        displayName:
+          type: string
+          minLength: 1
+          example: Евгений
+
+    AdministrativeAreaKind:
+      type: string
+      nullable: true
+      enum:
+        - region
+        - district
+        - other
+        - null
+      description: |
+        Нормализованный тип административной единицы. `null`, если тип не подтверждён
+        источником геокодирования.
+
+    AdministrativeArea:
+      type: object
+      required:
+        - name
+        - level
+        - kind
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Воронежская область
+        level:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Однооснованный уровень административной единицы (в массиве строго по возрастанию)
+          example: 1
+        kind:
+          $ref: '#/components/schemas/AdministrativeAreaKind'
+
+    PlotLocation:
+      type: object
+      required:
+        - geonameId
+        - name
+        - country
+        - countryCode
+        - administrativePath
+        - latitude
+        - longitude
+        - timezone
+      properties:
+        geonameId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Числовой идентификатор населённого пункта GeoNames
+          example: 862001
+        name:
+          type: string
+          minLength: 1
+          example: Новая Усмань
+        country:
+          type: string
+          minLength: 1
+          example: Россия
+        countryCode:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          example: RU
+        administrativePath:
+          type: array
+          description: Административный путь, упорядоченный по строгому возрастанию `level` (может быть пустым)
+          items:
+            $ref: '#/components/schemas/AdministrativeArea'
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          example: 51.6418
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: 39.4086
+        timezone:
+          type: string
+          minLength: 1
+          description: Идентификатор часового пояса IANA
+          example: Europe/Moscow
+
+    Plot:
+      type: object
+      required:
+        - id
+        - name
+        - location
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          example: 550e8400-e29b-41d4-a716-446655440000
+        name:
+          type: string
+          minLength: 1
+          example: Дача
+        location:
+          $ref: '#/components/schemas/PlotLocation'
+
+    CreatePlotRequest:
+      type: object
+      required:
+        - name
+        - location
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Пользовательское название участка (крайние пробелы очищаются сервером)
+          example: Дача
+        location:
+          $ref: '#/components/schemas/PlotLocation'
+
+    UpdatePlotRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Новое название участка (крайние пробелы очищаются сервером)
+          example: Дача у реки
+        location:
+          $ref: '#/components/schemas/PlotLocation'
+
+    ListPlotsResponse:
+      type: object
+      required:
+        - plots
+      properties:
+        plots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plot'
+        nextPageToken:
+          type: string
+          description: Токен следующей страницы; отсутствует на последней странице
+
+    WeatherCondition:
+      type: string
+      enum:
+        - sunny
+        - partly-cloudy
+        - cloudy
+        - rain
+
+    WeatherForecast:
+      type: object
+      required:
+        - temperature
+        - condition
+      properties:
+        temperature:
+          type: number
+          format: double
+          description: Текущая температура воздуха в градусах Цельсия
+          example: 18
+        condition:
+          $ref: '#/components/schemas/WeatherCondition'
+
+    CultureCategory:
+      type: string
+      enum:
+        - fruit-berry
+        - vegetable-garden
+        - woody-ornamental
+        - flower
+      description: Фиксированная справочная категория культуры (локализуется на стороне UI)
+
+    Culture:
+      type: object
+      required:
+        - id
+        - name
+        - category
+        - commonVarieties
+      properties:
+        id:
+          type: string
+          readOnly: true
+          example: apple
+        name:
+          type: string
+          example: Яблоня
+        category:
+          $ref: '#/components/schemas/CultureCategory'
+        commonVarieties:
+          type: array
+          items:
+            type: string
+          example:
+            - Антоновка
+            - Мельба
+            - Спартак
+
+    ListCulturesResponse:
+      type: object
+      required:
+        - cultures
+      properties:
+        cultures:
+          type: array
+          items:
+            $ref: '#/components/schemas/Culture'
+        nextPageToken:
+          type: string
+          description: Токен следующей страницы; отсутствует на последней странице
+
+    Plant:
+      type: object
+      required:
+        - id
+        - plotId
+        - cultureId
+        - quantity
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          example: 6ba7b810-9dad-11d1-80b4-00c04fd430c8
+        plotId:
+          type: string
+          format: uuid
+          readOnly: true
+          example: 550e8400-e29b-41d4-a716-446655440000
+        cultureId:
+          type: string
+          readOnly: true
+          example: apple
+        variety:
+          type: string
+          example: Антоновка
+        customName:
+          type: string
+          minLength: 3
+          maxLength: 200
+          example: Старая яблоня у колодца
+        plantedYear:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 2018
+        locationNote:
+          type: string
+          example: у забора
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 1
+        photoUrl:
+          type: string
+          format: uri
+          readOnly: true
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    CreatePlantRequest:
+      type: object
+      required:
+        - cultureId
+        - variety
+        - plantedYear
+      properties:
+        cultureId:
+          type: string
+          minLength: 1
+          example: apple
+        variety:
+          type: string
+          minLength: 1
+          description: Должен входить в `commonVarieties` выбранной культуры
+          example: Антоновка
+        customName:
+          type: string
+          minLength: 3
+          maxLength: 200
+          example: Яблоня у калитки
+        plantedYear:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Целый год, не позднее текущего
+          example: 2022
+        locationNote:
+          type: string
+          example: ряд 2
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          default: 1
+          example: 1
+
+    UpdatePlantRequest:
+      type: object
+      properties:
+        variety:
+          type: string
+          nullable: true
+          description: Должен входить в `commonVarieties` неизменной культуры; `null` очищает значение
+          example: Мельба
+        customName:
+          type: string
+          nullable: true
+          minLength: 3
+          maxLength: 200
+          description: От 3 до 200 символов после обрезки пробелов; `null` очищает значение
+        plantedYear:
+          type: integer
+          format: int32
+          nullable: true
+          minimum: 1
+          description: Целый год не позднее текущего; `null` очищает значение
+        locationNote:
+          type: string
+          nullable: true
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 3
+
+    ListPlantsResponse:
+      type: object
+      required:
+        - plants
+      properties:
+        plants:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plant'
+        nextPageToken:
+          type: string
+          description: Токен следующей страницы; отсутствует на последней странице
+
+    PlantCategorySummary:
+      type: object
+      required:
+        - category
+        - count
+      properties:
+        category:
+          $ref: '#/components/schemas/CultureCategory'
+        count:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 32
+
+    SummarizePlantsResponse:
+      type: object
+      required:
+        - summaries
+      properties:
+        summaries:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlantCategorySummary'
+
+    CareWorkType:
+      type: string
+      enum:
+        - pruning
+        - feeding
+        - treatment
+        - watering
+        - inspection
+        - transplanting
+        - other
+
+    TaskSource:
+      type: string
+      enum:
+        - system
+        - user
+
+    TaskStatus:
+      type: string
+      enum:
+        - open
+        - completed
+
+    Task:
+      type: object
+      required:
+        - id
+        - plotId
+        - title
+        - date
+        - source
+        - type
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        plotId:
+          type: string
+          format: uuid
+          readOnly: true
+          example: 550e8400-e29b-41d4-a716-446655440000
+        title:
+          type: string
+          minLength: 1
+          example: Профилактическая обработка яблони
+        date:
+          $ref: '#/components/schemas/CalendarDate'
+        source:
+          $ref: '#/components/schemas/TaskSource'
+        type:
+          $ref: '#/components/schemas/CareWorkType'
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        plantId:
+          type: string
+          format: uuid
+          example: 6ba7b810-9dad-11d1-80b4-00c04fd430c8
+
+    CreateTaskRequest:
+      type: object
+      required:
+        - title
+        - date
+      properties:
+        title:
+          type: string
+          minLength: 1
+          description: Название пользовательской задачи (крайние пробелы очищаются сервером)
+          example: Проверить подвязку томатов
+        date:
+          $ref: '#/components/schemas/CalendarDate'
+
+    MonthlyTaskGroup:
+      type: string
+      enum:
+        - weather-open
+        - weather-waiting
+        - any-weather
+      description: |
+        Группа открытой задачи в месячном плане:
+        - `weather-open` — открыто подходящее погодное окно;
+        - `weather-waiting` — погодозависимая задача ожидает подходящей погоды;
+        - `any-weather` — задача без погодных ограничений.
+
+    MonthlyTask:
+      allOf:
+        - $ref: '#/components/schemas/Task'
+        - type: object
+          required:
+            - weatherGroup
+          properties:
+            weatherGroup:
+              $ref: '#/components/schemas/MonthlyTaskGroup'
+            target:
+              type: string
+              description: |
+                Отображаемое имя связанной посадки (совпадает с `TaskDetails.target`);
+                отсутствует, если задача не привязана к доступной посадке.
+              example: Яблоня Антоновка
+
+    RecommendationStatus:
+      type: string
+      enum:
+        - available
+        - none
+        - unavailable
+      description: |
+        Состояние погодных рекомендаций плана:
+        - `available` — прогноз доступен и есть открытые задачи в `weather-open`;
+        - `none` — прогноз доступен, но открытых погодных окон сейчас нет;
+        - `unavailable` — прогноз недоступен, неполный или не покрывает текущий момент.
+
+    MonthlyPlanProgress:
+      type: object
+      required:
+        - total
+        - completed
+      properties:
+        total:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Общее число задач участка за месяц (открытых и выполненных)
+          example: 12
+        completed:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Число выполненных задач участка за месяц
+          example: 3
+
+    MonthlyTaskGroupSummary:
+      type: object
+      required:
+        - group
+        - count
+      properties:
+        group:
+          $ref: '#/components/schemas/MonthlyTaskGroup'
+        count:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Количество открытых задач в группе
+          example: 2
+
+    MonthlyPlanSummary:
+      type: object
+      required:
+        - recommendationStatus
+        - progress
+        - groups
+      properties:
+        recommendationStatus:
+          $ref: '#/components/schemas/RecommendationStatus'
+        progress:
+          $ref: '#/components/schemas/MonthlyPlanProgress'
+        groups:
+          type: array
+          minItems: 3
+          maxItems: 3
+          description: Счётчики открытых задач в фиксированном порядке `weather-open`, `weather-waiting`, `any-weather`
+          items:
+            $ref: '#/components/schemas/MonthlyTaskGroupSummary'
+
+    ListTasksResponse:
+      type: object
+      required:
+        - tasks
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonthlyTask'
+        nextPageToken:
+          type: string
+          description: Токен следующей страницы того же снимка группы; отсутствует на последней странице
+
+    TaskWeatherWindowReason:
+      type: string
+      enum:
+        - dryInspection
+        - initialTreatment
+
+    TaskWeatherWindow:
+      type: object
+      required:
+        - start
+        - end
+        - reason
+      properties:
+        start:
+          $ref: '#/components/schemas/UtcTimestamp'
+        end:
+          $ref: '#/components/schemas/UtcTimestamp'
+        reason:
+          $ref: '#/components/schemas/TaskWeatherWindowReason'
+
+    TaskDetails:
+      type: object
+      required:
+        - task
+      properties:
+        task:
+          $ref: '#/components/schemas/Task'
+        weatherWindow:
+          $ref: '#/components/schemas/TaskWeatherWindow'
+        instruction:
+          type: string
+          description: Подробная инструкция по выполнению работы
+        target:
+          type: string
+          description: Отображаемое имя связанной посадки
+          example: Яблоня Антоновка
+
+    CompleteTaskRequest:
+      type: object
+      required:
+        - performedAt
+      properties:
+        performedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        productName:
+          type: string
+          minLength: 1
+          description: Препарат; обязателен при завершении задачи типа `treatment`
+          example: Скор
+        dosage:
+          type: string
+          minLength: 1
+          description: Дозировка; обязательна при завершении задачи типа `treatment`
+          example: 2 мл на 10 л воды
+
+    TaskCompletion:
+      type: object
+      required:
+        - task
+        - recordId
+      properties:
+        task:
+          $ref: '#/components/schemas/Task'
+        recordId:
+          type: string
+          format: uuid
+          description: Идентификатор созданной (или уже существовавшей) записи `CareRecord`
+          example: f47ac10b-58cc-4372-a567-0e02b2c3d479
+
+    CareRecordSource:
+      type: string
+      enum:
+        - manual
+        - task
+
+    CareRecord:
+      type: object
+      required:
+        - id
+        - plotId
+        - type
+        - performedDate
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          example: f47ac10b-58cc-4372-a567-0e02b2c3d479
+        plotId:
+          type: string
+          format: uuid
+          readOnly: true
+          example: 550e8400-e29b-41d4-a716-446655440000
+        source:
+          $ref: '#/components/schemas/CareRecordSource'
+        plantId:
+          type: string
+          format: uuid
+          description: Историческая связь с посадкой (сохраняется даже после удаления посадки)
+        taskId:
+          type: string
+          format: uuid
+          description: Идентификатор завершённой задачи (отсутствует у ручных записей)
+        taskSource:
+          $ref: '#/components/schemas/TaskSource'
+        taskTitle:
+          type: string
+          example: Профилактическая обработка яблони
+        type:
+          $ref: '#/components/schemas/CareWorkType'
+        performedDate:
+          $ref: '#/components/schemas/CalendarDate'
+        performedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        productName:
+          type: string
+          example: Скор
+        dosage:
+          type: string
+          example: 2 мл на 10 л воды
+        photoUrl:
+          type: string
+          format: uri
+          readOnly: true
+        createdAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+
+    CreateCareRecordRequest:
+      type: object
+      required:
+        - performedDate
+        - type
+      properties:
+        performedDate:
+          $ref: '#/components/schemas/CalendarDate'
+        type:
+          $ref: '#/components/schemas/CareWorkType'
+        plantId:
+          type: string
+          format: uuid
+          description: Посадка участка (должна принадлежать `plotId`)
+        productName:
+          type: string
+          minLength: 1
+          description: 'Обязателен при `type: treatment`; для остальных типов игнорируется'
+          example: Скор
+        dosage:
+          type: string
+          minLength: 1
+          description: 'Обязательна при `type: treatment`; для остальных типов игнорируется'
+          example: 2 мл на 10 л воды
+
+    UpdateCareRecordRequest:
+      type: object
+      properties:
+        performedDate:
+          $ref: '#/components/schemas/CalendarDate'
+        type:
+          $ref: '#/components/schemas/CareWorkType'
+        plantId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Посадка участка (`null` с `updateMask` очищает связь)
+        productName:
+          type: string
+          nullable: true
+          description: 'Обязателен при `type: treatment`; для остальных типов очищается'
+        dosage:
+          type: string
+          nullable: true
+          description: 'Обязательна при `type: treatment`; для остальных типов очищается'
+
+    ListCareRecordsResponse:
+      type: object
+      required:
+        - records
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/CareRecord'
+        nextPageToken:
+          type: string
+          description: Токен следующей страницы; отсутствует на последней странице
+
+    SearchLocationsResponse:
+      type: object
+      required:
+        - locations
+      properties:
+        locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlotLocation'
+        nextPageToken:
+          type: string
+          description: Токен следующей страницы; отсутствует на последней странице
+
+    RpcStatusCode:
+      type: string
+      enum:
+        - INVALID_ARGUMENT
+        - FAILED_PRECONDITION
+        - UNAUTHENTICATED
+        - PERMISSION_DENIED
+        - NOT_FOUND
+        - ALREADY_EXISTS
+        - ABORTED
+        - RESOURCE_EXHAUSTED
+        - INTERNAL
+        - UNAVAILABLE
+
+    ErrorInfo:
+      type: object
+      required:
+        - '@type'
+        - reason
+        - domain
+      properties:
+        '@type':
+          type: string
+          enum:
+            - type.googleapis.com/google.rpc.ErrorInfo
+        reason:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]+[A-Z0-9]$'
+          maxLength: 63
+        domain:
+          type: string
+          example: api.gardenly.app
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+
+    FieldViolation:
+      type: object
+      required:
+        - field
+        - description
+      properties:
+        field:
+          type: string
+        description:
+          type: string
+
+    BadRequestDetail:
+      type: object
+      required:
+        - '@type'
+        - fieldViolations
+      properties:
+        '@type':
+          type: string
+          enum:
+            - type.googleapis.com/google.rpc.BadRequest
+        fieldViolations:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldViolation'
+
+    LocalizedMessageDetail:
+      type: object
+      required:
+        - '@type'
+        - locale
+        - message
+      properties:
+        '@type':
+          type: string
+          enum:
+            - type.googleapis.com/google.rpc.LocalizedMessage
+        locale:
+          type: string
+          example: ru-RU
+        message:
+          type: string
+
+    ErrorStatus:
+      type: object
+      required:
+        - code
+        - message
+        - status
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: HTTP-код статуса (AIP-193 HTTP/1.1+JSON)
+        message:
+          type: string
+          description: Диагностическое сообщение для разработчика
+        status:
+          $ref: '#/components/schemas/RpcStatusCode'
+        details:
+          type: array
+          description: Структурированные детали ошибки (`ErrorInfo` обязателен по AIP-193)
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/ErrorInfo'
+              - $ref: '#/components/schemas/BadRequestDetail'
+              - $ref: '#/components/schemas/LocalizedMessageDetail'
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorStatus'
