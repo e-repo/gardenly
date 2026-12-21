@@ -1,5 +1,10 @@
 import { localCalendarDate, utcInstant } from '~/domain/calendar';
-import type { Plot, Task, TaskWeatherWindow } from '~/domain/garden';
+import type {
+  MonthlyTaskGroup,
+  Plot,
+  Task,
+  TaskWeatherWindow,
+} from '~/domain/garden';
 import { treatmentTimeToUtc } from '~/shared/local-treatment-time';
 
 export interface ForecastInterval {
@@ -96,9 +101,7 @@ export function evaluateForecast(
     return { start: current.start, end, reason };
   }
   return {
-    available: intervals.some(
-      (row) => row.end > now && row.precipitationMm !== undefined,
-    ),
+    available: current?.precipitationMm !== undefined,
     inspection: windowFor('dryInspection'),
     initialTreatment: windowFor('initialTreatment'),
   };
@@ -113,4 +116,15 @@ export function taskWindow(
   if (task.type === 'inspection') return forecast.inspection;
   if (task.type === 'treatment' && task.id === 'system-first-treatment')
     return forecast.initialTreatment;
+}
+
+export function taskWeatherGroup(
+  task: Task,
+  forecast: ReturnType<typeof evaluateForecast>,
+  month: string,
+): MonthlyTaskGroup {
+  if (task.type !== 'inspection' && task.type !== 'treatment') {
+    return 'any-weather';
+  }
+  return taskWindow(task, forecast, month) ? 'weather-open' : 'weather-waiting';
 }

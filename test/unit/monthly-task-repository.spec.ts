@@ -3,61 +3,104 @@ import { MockGardenRepository } from '~/data/mock-garden-repository';
 import { localCalendarDate } from '~/domain/calendar';
 
 describe('Monthly task repository', () => {
-  it('supplies different prepared care plans for the two plots', async () => {
+  it('supplies prepared summaries and group pages for the two plots', async () => {
     const repository = new MockGardenRepository(
       new Date('2026-04-30T22:00:00Z'),
     );
-    const dacha = await repository.getMonthlyTasks('dacha', '2026-05');
-    const home = await repository.getMonthlyTasks('home', '2026-05');
-
-    expect(dacha.tasks.slice(0, 3)).toEqual([
-      expect.objectContaining({
-        source: 'system',
-        title: 'Осмотреть яблони',
-        date: '2026-05-05',
-      }),
-      expect.objectContaining({
-        source: 'system',
-        title: 'Проверить состояние роз',
-        date: '2026-05-12',
-      }),
-      expect.objectContaining({
-        source: 'system',
-        title: 'Санитарная обрезка смородины',
-        date: '2026-05-19',
-      }),
+    const dachaSummary = await repository.getMonthlyPlanSummary(
+      'dacha',
+      '2026-05',
+    );
+    const homeSummary = await repository.getMonthlyPlanSummary(
+      'home',
+      '2026-05',
+    );
+    expect(dachaSummary.progress).toEqual({ total: 110, completed: 0 });
+    expect(dachaSummary.groups).toEqual([
+      { group: 'weather-open', count: 0 },
+      { group: 'weather-waiting', count: 4 },
+      { group: 'any-weather', count: 106 },
     ]);
-    expect(home.tasks).toEqual([
+    expect(homeSummary.progress).toEqual({ total: 1, completed: 0 });
+    expect(homeSummary.groups).toEqual([
+      { group: 'weather-open', count: 0 },
+      { group: 'weather-waiting', count: 1 },
+      { group: 'any-weather', count: 0 },
+    ]);
+
+    const dachaWaiting = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'weather-waiting',
+    });
+    const dachaAny = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'any-weather',
+    });
+    const homeWaiting = await repository.getMonthlyTasks('home', '2026-05', {
+      group: 'weather-waiting',
+    });
+
+    expect(dachaWaiting.tasks.map(({ title, date }) => [title, date])).toEqual([
+      ['Осмотреть яблони', '2026-05-05'],
+      ['Проверить состояние роз', '2026-05-12'],
+      ['Обработка яблони', '2026-05-20'],
+      ['Первичная обработка груш', '2026-05-27'],
+    ]);
+    expect(dachaAny.tasks[0]).toMatchObject({
+      source: 'system',
+      title: 'Санитарная обрезка смородины',
+      date: '2026-05-19',
+      weatherGroup: 'any-weather',
+    });
+    expect(homeWaiting.tasks).toEqual([
       expect.objectContaining({
         source: 'system',
         title: 'Осмотреть места для будущих посадок',
         date: '2026-05-08',
+        weatherGroup: 'weather-waiting',
       }),
     ]);
+
     await expect(
-      repository.getMonthlyTasks('dacha', '2026-04'),
+      repository.getMonthlyPlanSummary('dacha', '2026-04'),
     ).resolves.toMatchObject({
-      tasks: [],
       progress: { total: 0, completed: 0 },
+      groups: [
+        { group: 'weather-open', count: 0 },
+        { group: 'weather-waiting', count: 0 },
+        { group: 'any-weather', count: 0 },
+      ],
     });
+    await expect(
+      repository.getMonthlyTasks('dacha', '2026-04', { group: 'any-weather' }),
+    ).resolves.toEqual({ tasks: [] });
+
     const userTask = await repository.createTask({
       plotId: 'home',
       title: 'My work',
       date: '2026-05-09',
     });
     await expect(
-      repository.getMonthlyTasks('home', '2026-05'),
+      repository.getMonthlyPlanSummary('home', '2026-05'),
     ).resolves.toMatchObject({
-      tasks: [...home.tasks, userTask],
       progress: { total: 2, completed: 0 },
+      groups: [
+        { group: 'weather-open', count: 0 },
+        { group: 'weather-waiting', count: 1 },
+        { group: 'any-weather', count: 1 },
+      ],
+    });
+    await expect(
+      repository.getMonthlyTasks('home', '2026-05', { group: 'any-weather' }),
+    ).resolves.toEqual({
+      tasks: [{ ...userTask, weatherGroup: 'any-weather' }],
     });
   });
 
-  it('returns the demonstration plan as 100 tasks and a final page of 10', async () => {
+  it('paginates a group over 100 tasks as 100 and the remaining items', async () => {
     const repository = new MockGardenRepository(
       new Date('2026-05-01T00:00:00Z'),
     );
     const first = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'any-weather',
       pageSize: 0,
     });
     expect(first.tasks).toHaveLength(100);
@@ -66,23 +109,25 @@ describe('Monthly task repository', () => {
       throw new Error('Expected a continuation for the demonstration plan');
 
     const last = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'any-weather',
       pageToken,
     });
-    expect(last.tasks).toHaveLength(10);
+    expect(last.tasks).toHaveLength(6);
     expect(last.nextPageToken).toBeUndefined();
     const all = [...first.tasks, ...last.tasks];
-    expect(new Set(all.map(({ id }) => id)).size).toBe(110);
+    expect(new Set(all.map(({ id }) => id)).size).toBe(106);
     const dates = all.map(({ date }) => date);
     expect(dates).toEqual([...dates].sort());
 
     const oversized = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'any-weather',
       pageSize: 500,
     });
     expect(oversized.tasks).toEqual(first.tasks);
     expect(oversized.nextPageToken).toBeTruthy();
   });
 
-  it('includes completions from outside the requested page in the monthly totals', async () => {
+  it('excludes completed tasks from group pages while counting them in monthly progress', async () => {
     const repository = new MockGardenRepository(
       new Date('2026-05-01T00:00:00Z'),
     );
@@ -98,18 +143,41 @@ describe('Monthly task repository', () => {
       performedAt: '2026-05-08T08:00:00Z',
     });
 
-    const first = await repository.getMonthlyTasks('dacha', '2026-05');
+    const summary = await repository.getMonthlyPlanSummary('dacha', '2026-05');
+    expect(summary.progress).toEqual({ total: 111, completed: 1 });
+    expect(summary.groups).toEqual([
+      { group: 'weather-open', count: 0 },
+      { group: 'weather-waiting', count: 4 },
+      { group: 'any-weather', count: 106 },
+    ]);
+
+    const first = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'any-weather',
+    });
     expect(first.tasks).toHaveLength(100);
     expect(first.tasks.every(({ status }) => status === 'open')).toBe(true);
-    expect(first.progress).toEqual({ total: 111, completed: 1 });
     const pageToken = first.nextPageToken;
     if (!pageToken) throw new Error('Expected another page');
 
     const last = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'any-weather',
       pageToken,
     });
-    expect(last.tasks.at(-1)?.id).toBe(completed.id);
-    expect(last.progress).toEqual(first.progress);
+    expect(last.tasks).toHaveLength(6);
+    expect(
+      [...first.tasks, ...last.tasks].some(({ id }) => id === completed.id),
+    ).toBe(false);
+
+    const homeSummary = await repository.getMonthlyPlanSummary(
+      'home',
+      '2026-05',
+    );
+    expect(homeSummary.progress).toEqual({ total: 1, completed: 1 });
+    expect(homeSummary.groups).toEqual([
+      { group: 'weather-open', count: 0 },
+      { group: 'weather-waiting', count: 0 },
+      { group: 'any-weather', count: 0 },
+    ]);
   });
 
   it('continues after the same task when an earlier task is inserted and the page size changes', async () => {
@@ -117,6 +185,7 @@ describe('Monthly task repository', () => {
       new Date('2026-05-01T00:00:00Z'),
     );
     const first = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'any-weather',
       pageSize: 1,
     });
     const pageToken = first.nextPageToken;
@@ -128,45 +197,62 @@ describe('Monthly task repository', () => {
     });
 
     const next = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'any-weather',
       pageToken,
       pageSize: 2,
     });
     expect(next.tasks.map(({ id }) => id)).toEqual([
-      'system-inspect-roses',
-      'system-prune-currants',
+      'system-dacha-demo-001',
+      'system-dacha-demo-002',
     ]);
   });
 
-  it('rejects invalid page requests and tokens for another plot or month', async () => {
+  it('rejects invalid page requests and tokens for another plot, month or group', async () => {
     const repository = new MockGardenRepository(
       new Date('2026-05-01T00:00:00Z'),
     );
     const { nextPageToken } = await repository.getMonthlyTasks(
       'dacha',
       '2026-05',
+      { group: 'any-weather' },
     );
     if (!nextPageToken) throw new Error('Expected a continuation');
 
     await expect(
       repository.getMonthlyTasks('home', '2026-05', {
+        group: 'any-weather',
         pageToken: nextPageToken,
       }),
     ).rejects.toThrow();
     await expect(
       repository.getMonthlyTasks('dacha', '2026-06', {
+        group: 'any-weather',
         pageToken: nextPageToken,
       }),
     ).rejects.toThrow();
     await expect(
       repository.getMonthlyTasks('dacha', '2026-05', {
+        group: 'weather-waiting',
+        pageToken: nextPageToken,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      repository.getMonthlyTasks('dacha', '2026-05', {
+        group: 'any-weather',
         pageToken: 'unknown-token',
       }),
     ).rejects.toThrow();
     await expect(
-      repository.getMonthlyTasks('dacha', '2026-05', { pageSize: -1 }),
+      repository.getMonthlyTasks('dacha', '2026-05', {
+        group: 'any-weather',
+        pageSize: -1,
+      }),
     ).rejects.toThrow();
     await expect(
-      repository.getMonthlyTasks('dacha', '2026-05', { pageSize: 0.5 }),
+      repository.getMonthlyTasks('dacha', '2026-05', {
+        group: 'any-weather',
+        pageSize: 0.5,
+      }),
     ).rejects.toThrow();
   });
 
@@ -178,6 +264,7 @@ describe('Monthly task repository', () => {
     );
     expect(localCalendarDate(instant, 'Asia/Kolkata')).toBe('2026-05-01');
   });
+
   it('returns only the requested plot and month in date order', async () => {
     const repository = new MockGardenRepository();
     const late = await repository.createTask({
@@ -202,28 +289,43 @@ describe('Monthly task repository', () => {
     });
 
     await expect(
-      repository.getMonthlyTasks('dacha', '2040-05'),
+      repository.getMonthlyTasks('dacha', '2040-05', { group: 'any-weather' }),
+    ).resolves.toEqual({
+      tasks: [
+        { ...early, weatherGroup: 'any-weather' },
+        { ...late, weatherGroup: 'any-weather' },
+      ],
+    });
+    await expect(
+      repository.getMonthlyPlanSummary('dacha', '2040-05'),
     ).resolves.toMatchObject({
-      tasks: [early, late],
       progress: { total: 2, completed: 0 },
     });
     await expect(
-      repository.getMonthlyTasks('dacha', '2040-06'),
-    ).resolves.toMatchObject({
-      tasks: [otherMonth],
-      progress: { total: 1, completed: 0 },
+      repository.getMonthlyTasks('dacha', '2040-06', { group: 'any-weather' }),
+    ).resolves.toEqual({
+      tasks: [{ ...otherMonth, weatherGroup: 'any-weather' }],
     });
     await expect(
-      repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toMatchObject({
-      tasks: [otherPlot],
-      progress: { total: 1, completed: 0 },
+      repository.getMonthlyTasks('home', '2040-05', { group: 'any-weather' }),
+    ).resolves.toEqual({
+      tasks: [{ ...otherPlot, weatherGroup: 'any-weather' }],
     });
     await expect(
-      repository.getMonthlyTasks('missing', '2040-05'),
-    ).resolves.toMatchObject({
-      tasks: [],
+      repository.getMonthlyTasks('missing', '2040-05', {
+        group: 'any-weather',
+      }),
+    ).resolves.toEqual({ tasks: [] });
+    await expect(
+      repository.getMonthlyPlanSummary('missing', '2040-05'),
+    ).resolves.toEqual({
+      recommendationStatus: 'unavailable',
       progress: { total: 0, completed: 0 },
+      groups: [
+        { group: 'weather-open', count: 0 },
+        { group: 'weather-waiting', count: 0 },
+        { group: 'any-weather', count: 0 },
+      ],
     });
   });
 
@@ -242,17 +344,28 @@ describe('Monthly task repository', () => {
       source: 'user',
       type: 'other',
     });
-    const expected = { ...created, isWeatherWindowOpen: false };
+    const expected = { ...created, weatherGroup: 'any-weather' };
     created.title = 'Changed creation result';
-    const { tasks } = await repository.getMonthlyTasks('home', '2040-02');
+    const { tasks } = await repository.getMonthlyTasks('home', '2040-02', {
+      group: 'any-weather',
+    });
     expect(tasks).toEqual([expected]);
     Object.assign(tasks[0] ?? {}, { title: 'Changed read result' });
     tasks.pop();
+    const summary = await repository.getMonthlyPlanSummary('home', '2040-02');
+    if (summary.groups[2]) summary.groups[2].count = 999;
     await expect(
-      repository.getMonthlyTasks('home', '2040-02'),
+      repository.getMonthlyTasks('home', '2040-02', { group: 'any-weather' }),
+    ).resolves.toEqual({ tasks: [expected] });
+    await expect(
+      repository.getMonthlyPlanSummary('home', '2040-02'),
     ).resolves.toMatchObject({
-      tasks: [expected],
       progress: { total: 1, completed: 0 },
+      groups: [
+        { group: 'weather-open', count: 0 },
+        { group: 'weather-waiting', count: 0 },
+        { group: 'any-weather', count: 1 },
+      ],
     });
   });
 
@@ -276,11 +389,15 @@ describe('Monthly task repository', () => {
         repository.createTask({ plotId: 'dacha', title: 'Invalid task', date }),
       ).rejects.toThrow();
       await expect(
-        repository.getMonthlyTasks('dacha', '2040-05'),
-      ).resolves.toMatchObject({
-        tasks: [existing],
-        progress: { total: 1, completed: 0 },
+        repository.getMonthlyTasks('dacha', '2040-05', {
+          group: 'any-weather',
+        }),
+      ).resolves.toEqual({
+        tasks: [{ ...existing, weatherGroup: 'any-weather' }],
       });
+      await expect(
+        repository.getMonthlyPlanSummary('dacha', '2040-05'),
+      ).resolves.toMatchObject({ progress: { total: 1, completed: 0 } });
     },
   );
 
@@ -294,17 +411,13 @@ describe('Monthly task repository', () => {
       repository.createTask({ ...input, plotId: 'missing' }),
     ).rejects.toThrow();
     await expect(
-      repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toMatchObject({
-      tasks: [],
-      progress: { total: 0, completed: 0 },
-    });
+      repository.getMonthlyTasks('home', '2040-05', { group: 'any-weather' }),
+    ).resolves.toEqual({ tasks: [] });
     await expect(
-      repository.getMonthlyTasks('missing', '2040-05'),
-    ).resolves.toMatchObject({
-      tasks: [],
-      progress: { total: 0, completed: 0 },
-    });
+      repository.getMonthlyTasks('missing', '2040-05', {
+        group: 'any-weather',
+      }),
+    ).resolves.toEqual({ tasks: [] });
   });
 
   it('removes tasks when their plot is deleted', async () => {
@@ -316,10 +429,10 @@ describe('Monthly task repository', () => {
     });
     await repository.deletePlot('home');
     await expect(
-      repository.getMonthlyTasks('home', '2040-05'),
-    ).resolves.toMatchObject({
-      tasks: [],
-      progress: { total: 0, completed: 0 },
-    });
+      repository.getMonthlyTasks('home', '2040-05', { group: 'any-weather' }),
+    ).resolves.toEqual({ tasks: [] });
+    await expect(
+      repository.getMonthlyPlanSummary('home', '2040-05'),
+    ).resolves.toMatchObject({ progress: { total: 0, completed: 0 } });
   });
 });

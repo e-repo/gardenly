@@ -145,7 +145,9 @@ describe('Care history pages', () => {
       pageToken: first.nextPageToken,
     });
     expect(next.records).toEqual([manual]);
-    expect((await repo.getMonthlyTasks('home', '2025-03')).progress).toEqual({
+    expect(
+      (await repo.getMonthlyPlanSummary('home', '2025-03')).progress,
+    ).toEqual({
       total: 1,
       completed: 1,
     });

@@ -12,7 +12,9 @@ import type {
   CultureCategory,
   GardenRepository,
   ManualCareInput,
+  MonthlyPlanSummary,
   MonthlyTask,
+  MonthlyTaskGroup,
   MonthlyTasksPage,
   MonthlyTasksPageRequest,
   NewPlantInput,
@@ -32,7 +34,7 @@ import type {
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
-import { careWorkTypes } from '~/domain/garden';
+import { careWorkTypes, monthlyTaskGroups } from '~/domain/garden';
 import {
   localCalendarDate,
   isCalendarDate,
@@ -43,6 +45,7 @@ import { treatmentTimeToUtc } from '~/shared/local-treatment-time';
 import {
   prepareForecast,
   evaluateForecast,
+  taskWeatherGroup,
   taskWindow,
   type ForecastInterval,
   type ReadForecast,
@@ -276,7 +279,8 @@ export class MockGardenRepository implements GardenRepository {
     {
       plotId: string;
       month: string;
-      snapshot: MonthlyTasksPage;
+      group: MonthlyTaskGroup;
+      tasks: MonthlyTask[];
       offset: number;
     }
   >();
@@ -655,52 +659,76 @@ export class MockGardenRepository implements GardenRepository {
     return { month, ...evaluateForecast(intervals, utcInstant(now), end) };
   }
 
-  private planSnapshot(plotId: string, month: string): MonthlyTasksPage {
+  private openMonthlyTasks(plotId: string, month: string): MonthlyTask[] {
     const forecast = this.forecastFor(plotId);
-    const tasks = this.tasks
+    return this.tasks
       .filter(
-        (task) => task.plotId === plotId && task.date.slice(0, 7) === month,
+        (task) =>
+          task.plotId === plotId &&
+          task.date.slice(0, 7) === month &&
+          task.status === 'open',
       )
       .map((task): MonthlyTask => ({
         ...task,
-        isWeatherWindowOpen: Boolean(
-          taskWindow(task, forecast, forecast.month),
-        ),
-      }))
-      .sort(
-        (a, b) =>
-          Number(b.isWeatherWindowOpen) - Number(a.isWeatherWindowOpen) ||
-          compareTaskOrder(a, b),
-      );
-    return {
-      tasks,
-      progress: {
-        total: tasks.length,
-        completed: tasks.filter((task) => task.status === 'completed').length,
-      },
-      recommendationStatus: !forecast.available
-        ? 'unavailable'
-        : tasks[0]?.isWeatherWindowOpen
-          ? 'available'
-          : 'none',
+        weatherGroup: taskWeatherGroup(task, forecast, forecast.month),
+      }));
+  }
+
+  getMonthlyPlanSummary(
+    plotId: string,
+    month: string,
+  ): Promise<MonthlyPlanSummary> {
+    const forecast = this.forecastFor(plotId);
+    const monthTasks = this.tasks.filter(
+      (task) => task.plotId === plotId && task.date.slice(0, 7) === month,
+    );
+    const counts: Record<MonthlyTaskGroup, number> = {
+      'weather-open': 0,
+      'weather-waiting': 0,
+      'any-weather': 0,
     };
+    let completed = 0;
+    for (const task of monthTasks) {
+      if (task.status === 'completed') {
+        completed += 1;
+        continue;
+      }
+      counts[taskWeatherGroup(task, forecast, forecast.month)] += 1;
+    }
+    const groups = monthlyTaskGroups.map((group) => ({
+      group,
+      count: counts[group],
+    }));
+    const recommendationStatus = !forecast.available
+      ? 'unavailable'
+      : counts['weather-open'] > 0
+        ? 'available'
+        : 'none';
+    return Promise.resolve(
+      structuredClone({
+        recommendationStatus,
+        progress: { total: monthTasks.length, completed },
+        groups,
+      }),
+    );
   }
 
   private monthlyPage(
     plotId: string,
     month: string,
-    snapshot: MonthlyTasksPage,
+    group: MonthlyTaskGroup,
+    allTasks: MonthlyTask[],
     offset: number,
     pageSize: number,
   ): MonthlyTasksPage {
     const end = offset + pageSize;
     const labels = this.plantLabels(plotId);
-    const tasks = snapshot.tasks.slice(offset, end).map((task) => {
+    const tasks = allTasks.slice(offset, end).map((task) => {
       const target = task.plantId && labels.get(task.plantId);
       return target ? { ...task, target } : task;
     });
-    const result = { ...snapshot, tasks };
-    if (end < snapshot.tasks.length) {
+    const result: MonthlyTasksPage = { tasks };
+    if (end < allTasks.length) {
       // Limit retained snapshots in a long-lived mock session.
       if (this.planCursors.size >= 100) {
         const oldest = this.planCursors.keys().next().value;
@@ -710,7 +738,8 @@ export class MockGardenRepository implements GardenRepository {
       this.planCursors.set(result.nextPageToken, {
         plotId,
         month,
-        snapshot,
+        group,
+        tasks: allTasks,
         offset: end,
       });
     }
@@ -720,23 +749,39 @@ export class MockGardenRepository implements GardenRepository {
   getMonthlyTasks(
     plotId: string,
     month: string,
-    page: MonthlyTasksPageRequest = {},
+    page: MonthlyTasksPageRequest,
   ): Promise<MonthlyTasksPage> {
+    if (!monthlyTaskGroups.includes(page.group)) {
+      return Promise.reject(new Error('Некорректная группа задач'));
+    }
     const pageSize = normalizePageSize(page.pageSize);
     if (!pageSize)
       return Promise.reject(new Error('Некорректный размер страницы задач'));
     if (!page.pageToken) {
-      const snapshot = this.planSnapshot(plotId, month);
+      const tasks = this.openMonthlyTasks(plotId, month)
+        .filter((task) => task.weatherGroup === page.group)
+        .sort(compareTaskOrder);
       return Promise.resolve(
-        this.monthlyPage(plotId, month, snapshot, 0, pageSize),
+        this.monthlyPage(plotId, month, page.group, tasks, 0, pageSize),
       );
     }
     const cursor = this.planCursors.get(page.pageToken);
-    if (cursor?.plotId !== plotId || cursor.month !== month) {
+    if (
+      cursor?.plotId !== plotId ||
+      cursor.month !== month ||
+      cursor.group !== page.group
+    ) {
       return Promise.reject(new Error('Некорректный токен страницы задач'));
     }
     return Promise.resolve(
-      this.monthlyPage(plotId, month, cursor.snapshot, cursor.offset, pageSize),
+      this.monthlyPage(
+        plotId,
+        month,
+        page.group,
+        cursor.tasks,
+        cursor.offset,
+        pageSize,
+      ),
     );
   }
 
@@ -840,27 +885,5 @@ export class MockGardenRepository implements GardenRepository {
       task: structuredClone(task),
       recordId: record.id,
     });
-  }
-
-  undoTaskCompletion(id: string, recordId: string): Promise<Task> {
-    const task = this.tasks.find((candidate) => candidate.id === id);
-    if (!task) {
-      return Promise.reject(new Error('Задача не найдена'));
-    }
-    if (task.type === 'treatment') {
-      return Promise.reject(new Error('Отмена обработки недоступна'));
-    }
-    if (this.completionRecordByTaskId.get(id) === recordId) {
-      const index = this.careRecords.findIndex(
-        (record) => record.id === recordId,
-      );
-      if (index !== -1) {
-        this.careRecords.splice(index, 1);
-      }
-      this.completionRecordByTaskId.delete(id);
-      task.status = 'open';
-    }
-
-    return Promise.resolve(structuredClone(task));
   }
 }

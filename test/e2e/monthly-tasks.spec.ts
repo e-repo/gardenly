@@ -42,7 +42,9 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
   const dacha = page.getByRole('button', { name: 'Дача', exact: true });
   const home = page.getByRole('button', { name: 'Дом', exact: true });
+  const plan = page.getByRole('region', { name: 'Задачи на май' });
   await expect(dacha).toHaveAttribute('aria-pressed', 'true');
+  await plan.getByRole('button', { name: /Подходящее время/ }).click();
   await expect(
     page.getByText('Осмотреть яблони', { exact: true }),
   ).toBeVisible();
@@ -52,7 +54,7 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
         .$gardenRepository;
     if (!repository) throw new Error('Garden repository unavailable');
     await Promise.all(
-      Array.from({ length: 99 }, (_, index) =>
+      Array.from({ length: 100 }, (_, index) =>
         repository.createTask({
           plotId: 'home',
           title: 'Запланированная работа ' + String(index + 1),
@@ -65,11 +67,12 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   await home.click();
   await expect(page).toHaveURL(/\/tasks\?plotId=home$/);
   await expect(home).toHaveAttribute('aria-pressed', 'true');
-  const plan = page.getByRole('region', { name: 'Задачи на май' });
+  await plan.getByRole('button', { name: /В любую погоду/ }).click();
+  await expect(plan.getByRole('listitem')).toHaveCount(100);
+  await plan.getByRole('button', { name: /Ожидают погоды/ }).click();
   await expect(
     plan.getByText('Осмотреть места для будущих посадок'),
   ).toBeVisible();
-  await expect(plan.getByRole('listitem')).toHaveCount(100);
   const addTask = plan.getByRole('button', { name: 'Добавить задачу' });
   await expect(addTask).toBeInViewport();
   expect(await addTask.boundingBox()).toMatchObject({ width: 44, height: 44 });
@@ -241,12 +244,13 @@ test.describe('Scrollable plot selector', () => {
   });
 });
 
-test('loads the remaining tasks on scroll and retries a failed page at 390 px', async ({
+test('loads the remaining tasks in a group on scroll and retries a failed page at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(now);
   await page.goto('/tasks?plotId=dacha');
   const plan = page.getByRole('region', { name: 'Задачи на май' });
+  await plan.getByRole('button', { name: /В любую погоду/ }).click();
   const tasks = plan.getByRole('listitem');
   await expect(tasks).toHaveCount(100);
 
@@ -258,7 +262,7 @@ test('loads the remaining tasks on scroll and retries a failed page at 390 px', 
     const readTasks = repository.getMonthlyTasks.bind(repository);
     let failed = false;
     repository.getMonthlyTasks = (plotId, month, pagination) => {
-      if (pagination?.pageToken && !failed) {
+      if (pagination.pageToken && !failed) {
         failed = true;
         return Promise.reject(
           new Error('Simulated failure reading the next page'),
@@ -268,6 +272,10 @@ test('loads the remaining tasks on scroll and retries a failed page at 390 px', 
     };
   });
 
+  await expect(plan.locator('.v-expansion-panel-text').nth(2)).toHaveCSS(
+    'overflow',
+    'visible',
+  );
   await tasks.nth(99).scrollIntoViewIfNeeded();
   await expect(plan.getByRole('alert')).toHaveText(
     'Не удалось загрузить следующие задачи.',
@@ -275,10 +283,10 @@ test('loads the remaining tasks on scroll and retries a failed page at 390 px', 
   await expect(tasks).toHaveCount(100);
   await plan.getByRole('button', { name: 'Повторить', exact: true }).click();
 
-  await expect(tasks).toHaveCount(110);
+  await expect(tasks).toHaveCount(106);
   await expect(plan.getByRole('alert')).toHaveCount(0);
   const rows = await tasks.allTextContents();
-  expect(new Set(rows).size).toBe(110);
+  expect(new Set(rows).size).toBe(106);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -320,6 +328,10 @@ test.describe('Monthly plan viewed from another time zone', () => {
     await expect(
       plan.getByText('Местная дата — 1 мая', { exact: true }),
     ).toBeVisible();
+    await plan.getByRole('button', { name: /Подходящее время/ }).click();
+    await expect(
+      plan.getByText('Осмотреть яблони', { exact: true }),
+    ).toBeVisible();
 
     await page.clock.setFixedTime(new Date('2026-05-01T12:00:00Z'));
     await page.reload();
@@ -332,50 +344,89 @@ test.describe('Monthly plan viewed from another time zone', () => {
   });
 });
 
-test('shows one weather-prioritized plan and opens the reason in plot time at 390 px', async ({
+test('starts with collapsed weather groups, remembers expanded state across navigation and opens the reason in plot time at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(now);
   await page.goto('/tasks?plotId=dacha');
   const plan = page.getByRole('region', { name: 'Задачи на май' });
   await expect(plan).toHaveCount(1);
+
+  const openGroup = plan.getByRole('button', { name: /Подходящее время/ });
+  const waitingGroup = plan.getByRole('button', { name: /Ожидают погоды/ });
+  const anyGroup = plan.getByRole('button', { name: /В любую погоду/ });
+  await expect(openGroup).toHaveAttribute('aria-expanded', 'false');
+  await expect(waitingGroup).toHaveAttribute('aria-expanded', 'false');
+  await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
+  await expect(openGroup).toContainText('3');
+  await expect(waitingGroup).toContainText('1');
+  await expect(anyGroup).toContainText('106');
+  await expect(openGroup).toHaveCSS(
+    'background-color',
+    'rgba(255, 171, 145, 0.25)',
+  );
+  await expect(waitingGroup).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(anyGroup).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(plan.getByRole('link')).toHaveCount(0);
+
+  await openGroup.tap();
+  await expect(openGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(waitingGroup).toHaveAttribute('aria-expanded', 'false');
+  await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
   const links = plan.getByRole('link');
-  await expect(links).toHaveCount(100);
-  await expect(
-    plan.getByRole('heading', { name: 'Подходящее время' }),
-  ).toHaveCount(1);
+  await expect(links).toHaveCount(3);
   await expect(links.nth(2)).toContainText('Первичная обработка груш');
-  await expect(links.nth(2)).toHaveCSS(
-    'background-color',
-    'rgb(255, 171, 145)',
-  );
-  await expect(links.nth(3)).toContainText('Санитарная обрезка смородины');
-  await expect(links.nth(3)).not.toHaveCSS(
-    'background-color',
-    'rgb(255, 171, 145)',
-  );
-  await links.nth(99).scrollIntoViewIfNeeded();
-  await expect(links).toHaveCount(110);
-  await expect(links.nth(2)).toContainText('27.05');
-  await expect(links.nth(3)).toContainText('19.05');
+  await expect(links.nth(2)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  await waitingGroup.tap();
+  await expect(waitingGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(openGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
+  await expect(
+    plan.getByText('Обработка яблони', { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole('link', { name: 'Мой сад', exact: true }).tap();
+  await expect(page).toHaveURL(/\/garden$/);
+  await page.getByRole('link', { name: 'Задачи', exact: true }).tap();
+  await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
+  await expect(openGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(waitingGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
+  await expect(
+    plan.getByText('Обработка яблони', { exact: true }),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(openGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(waitingGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
+
   await links.nth(2).tap();
   await expect(page.getByText(/Для учебного препарата «Демо-А»/)).toBeVisible();
   await expect(
     page.getByText(/1 мая.*00:00.*03:00.*по времени участка/),
   ).toBeVisible();
   await page.getByRole('link', { name: 'К списку задач' }).tap();
+  await expect(openGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(waitingGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
+
   await plan.getByRole('button', { name: 'Добавить задачу' }).tap();
   const dialog = page.getByRole('dialog', { name: 'Добавить задачу' });
   await dialog.getByLabel('Название', { exact: true }).fill('Починить калитку');
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).tap();
-  await expect(links.nth(3)).toContainText('Починить калитку');
-  await expect(links.nth(2)).toContainText('Первичная обработка груш');
+  await expect(anyGroup).toHaveAttribute('aria-expanded', 'true');
+  await expect(anyGroup).toContainText('107');
+  await expect(
+    plan.getByText('Починить калитку', { exact: true }),
+  ).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 });
 
-test('keeps the plan and retries an unavailable forecast at 390 px', async ({
+test('keeps all three groups and retries an unavailable forecast at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(now);
@@ -383,22 +434,28 @@ test('keeps the plan and retries an unavailable forecast at 390 px', async ({
   await expect(
     page.getByText('Сейчас нет подходящих работ по погоде.'),
   ).toBeVisible();
+  const plan = page.getByRole('region', { name: 'Задачи на май' });
+  const openGroup = plan.getByRole('button', { name: /Подходящее время/ });
+  await expect(openGroup).toContainText('0');
+  await expect(openGroup).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
   await page.evaluate(() => {
     const repository =
       document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
         .$gardenRepository;
     if (!repository) throw new Error('Missing repository');
-    const read = repository.getMonthlyTasks.bind(repository);
-    repository.getMonthlyTasks = async (plot, month, options) => {
-      repository.getMonthlyTasks = read;
-      const result = await read(plot, month, options);
+    const readSummary = repository.getMonthlyPlanSummary.bind(repository);
+    repository.getMonthlyPlanSummary = async (plot, month) => {
+      repository.getMonthlyPlanSummary = readSummary;
+      const result = await readSummary(plot, month);
       return {
         ...result,
         recommendationStatus: 'unavailable',
-        tasks: result.tasks.map((task) => ({
-          ...task,
-          isWeatherWindowOpen: false,
-        })),
+        groups: [
+          { group: 'weather-open', count: 0 },
+          { group: 'weather-waiting', count: 4 },
+          { group: 'any-weather', count: 106 },
+        ],
       };
     };
   });
@@ -406,10 +463,16 @@ test('keeps the plan and retries an unavailable forecast at 390 px', async ({
   await expect(
     page.getByText('Прогноз для рекомендаций пока недоступен.'),
   ).toBeVisible();
-  await expect(page.getByRole('listitem')).toHaveCount(100);
-  await expect(page.getByText('Подходящее время')).toHaveCount(0);
+  await expect(openGroup).toContainText('0');
+  await expect(openGroup).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await plan.getByRole('button', { name: /В любую погоду/ }).tap();
+  await expect(plan.getByRole('listitem')).toHaveCount(100);
   await page.getByRole('button', { name: 'Повторить', exact: true }).tap();
-  await expect(page.getByText('Подходящее время')).toBeVisible();
+  await expect(openGroup).toContainText('3');
+  await expect(openGroup).toHaveCSS(
+    'background-color',
+    'rgba(255, 171, 145, 0.25)',
+  );
   await expect(
     page.getByText('Прогноз для рекомендаций пока недоступен.'),
   ).toHaveCount(0);

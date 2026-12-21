@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const now = new Date('2026-04-30T21:00:00Z');
 
-test('opens task details from the timeline and undoes completion above the navigation at 390 px', async ({
+test('confirms ordinary task completion, shows timer snackbar and opens history at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(now);
@@ -16,7 +16,10 @@ test('opens task details from the timeline and undoes completion above the navig
   await expect(dacha).toHaveCSS('background-color', 'rgb(0, 150, 136)');
   await expect(home).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await home.click();
-  const row = page.getByRole('listitem').filter({ hasText: title });
+
+  const plan = page.getByRole('region', { name: 'Задачи на май' });
+  await plan.getByRole('button', { name: /Ожидают погоды/ }).click();
+  const row = plan.getByRole('listitem').filter({ hasText: title });
   await expect(row.getByRole('checkbox')).toHaveCount(0);
   await row.getByRole('link').getByText('08.05', { exact: true }).click();
   await expect(page).toHaveURL(/\/tasks\/system-inspect-beds$/);
@@ -41,40 +44,74 @@ test('opens task details from the timeline and undoes completion above the navig
   expect(actionBounds.x).toBe(cardBounds.x);
   expect(actionBounds.width).toBe(cardBounds.width);
   expect(actionBounds.y).toBeGreaterThan(cardBounds.y + cardBounds.height);
+
   await completion.click();
-  await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
-  const notice = page.getByText(`Задача «${title}» выполнена`, { exact: true });
-  await expect(notice).toHaveCSS('color', 'rgb(38, 50, 56)');
-  await notice.click();
-  await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
-  const undo = page.getByRole('button', { name: 'Отменить', exact: true });
-  await expect(undo).toBeInViewport();
-  await expect(undo).toHaveCSS('color', 'rgb(0, 77, 64)');
-  const undoBounds = await undo.boundingBox();
-  const navBounds = await page
-    .getByRole('link', { name: 'Задачи', exact: true })
-    .boundingBox();
-  if (!undoBounds || !navBounds)
-    throw new Error('Missing undo or navigation bounds');
-  expect(undoBounds.y + undoBounds.height).toBeLessThanOrEqual(navBounds.y);
-  await undo.click();
+  const confirmDialog = page.getByRole('dialog', {
+    name: 'Отметить задачу выполненной?',
+  });
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog
+    .getByRole('button', { name: 'Отмена', exact: true })
+    .click();
+  await expect(confirmDialog).toBeHidden();
   await expect(page.getByText('Открыта', { exact: true })).toBeVisible();
 
   await completion.click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog
+    .getByRole('button', { name: 'Подтвердить', exact: true })
+    .click();
+  await expect(confirmDialog).toBeHidden();
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
+
+  const notice = page.getByText('Задача перемещена в историю ухода', {
+    exact: true,
+  });
+  await expect(notice).toHaveCSS('color', 'rgb(38, 50, 56)');
+  await expect(page.locator('.v-snackbar__timer')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Отменить', exact: true }),
+  ).toHaveCount(0);
+  const closeNotice = page.getByRole('button', {
+    name: 'Закрыть уведомление',
+    exact: true,
+  });
+  await expect(closeNotice).toBeInViewport();
+  const closeBounds = await closeNotice.boundingBox();
+  const navBounds = await page
+    .getByRole('link', { name: 'Задачи', exact: true })
+    .boundingBox();
+  if (!closeBounds || !navBounds)
+    throw new Error('Missing close or navigation bounds');
+  expect(closeBounds.y + closeBounds.height).toBeLessThanOrEqual(navBounds.y);
+
+  const historyLink = page.getByRole('link', {
+    name: 'историю ухода',
+    exact: true,
+  });
+  await expect(historyLink).toBeVisible();
   await back.click();
   await expect(page).toHaveURL(/\/tasks\?plotId=home$/);
   await expect(home).toHaveAttribute('aria-pressed', 'true');
-  await expect(row.getByRole('link', { name: /Выполнена/ })).toBeVisible();
+  await expect(plan.getByRole('listitem')).toHaveCount(0);
+  await expect(plan.getByText(/100\s*%/)).toBeVisible();
+
+  await historyLink.click();
+  await expect(page).toHaveURL(/\/plots\/home\/history$/);
+  await expect(
+    page.getByRole('heading', { name: 'История ухода' }),
+  ).toBeVisible();
 });
 
-test('cancels and records a treatment from the task details at 390 px', async ({
+test('cancels and records a treatment and closes or follows snackbar at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(now);
   await page.goto('/tasks?plotId=dacha');
+  const plan = page.getByRole('region', { name: 'Задачи на май' });
+  await plan.getByRole('button', { name: /Ожидают погоды/ }).click();
   const title = 'Обработка яблони';
-  const row = page.getByRole('listitem').filter({ hasText: title });
+  const row = plan.getByRole('listitem').filter({ hasText: title });
   const work = row.getByText(title, { exact: true });
   const plant = row.getByText('Яблоня Антоновка · у забора', { exact: true });
   await expect(plant).toBeVisible();
@@ -155,7 +192,20 @@ test('cancels and records a treatment from the task details at 390 px', async ({
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Задача перемещена в историю ухода', { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('.v-snackbar__timer')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Отменить', exact: true }),
+  ).toHaveCount(0);
+
   await back.click();
   await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
-  await expect(row.getByRole('link', { name: /Выполнена/ })).toBeVisible();
+  await expect(
+    plan.getByRole('button', { name: /Ожидают погоды/ }),
+  ).toContainText('0');
+  await page.getByRole('link', { name: 'историю ухода', exact: true }).click();
+  await expect(page).toHaveURL(/\/plots\/dacha\/history$/);
+  await expect(page.getByText('Препарат', { exact: false })).toBeVisible();
 });

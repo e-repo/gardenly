@@ -16,7 +16,7 @@ import { ru as vuetifyRu } from 'vuetify/locale';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type {
   GardenRepository,
-  MonthlyTasksPage,
+  MonthlyPlanSummary,
   WeatherForecast,
 } from '~/domain/garden';
 import ru from '~/i18n/locales/ru.json';
@@ -74,6 +74,7 @@ async function mountTasks(
         }),
         props: true,
       },
+      { path: '/plots/:plotId/history', component: { template: '<div />' } },
       { path: '/garden', component: { template: '<div />' } },
     ],
   });
@@ -98,12 +99,42 @@ async function mountTasks(
   return wrapper;
 }
 
+function groupButton(
+  wrapper: Awaited<ReturnType<typeof mountTasks>>,
+  title: string,
+) {
+  const button = wrapper
+    .findAll('section button.v-expansion-panel-title')
+    .find((candidate) => candidate.text().includes(title));
+  if (!button) throw new Error(`Missing group button: ${title}`);
+  return button;
+}
+
 async function openTaskForm(wrapper: Awaited<ReturnType<typeof mountTasks>>) {
   await wrapper
     .get('section button[aria-label="Добавить задачу"]')
     .trigger('click');
   await flushPromises();
   return new DOMWrapper(document.body).get('[role="dialog"]');
+}
+
+async function openCompleteConfirmation(
+  wrapper: Awaited<ReturnType<typeof mountTasks>>,
+) {
+  await wrapper.getComponent(TaskDetails).get('button').trigger('click');
+  await flushPromises();
+  return new DOMWrapper(document.body).get('[role="dialog"]');
+}
+
+function dialogButton(
+  dialog: Awaited<ReturnType<typeof openCompleteConfirmation>>,
+  label: string,
+) {
+  const button = dialog
+    .findAll<HTMLButtonElement>('button')
+    .find((candidate) => candidate.text() === label);
+  if (!button) throw new Error(`Missing dialog button: ${label}`);
+  return button;
 }
 
 const dateInput = 'input[aria-haspopup="dialog"]';
@@ -133,6 +164,7 @@ async function selectDay(day: string) {
 enableAutoUnmount(afterEach);
 
 beforeEach(() => {
+  localStorage.clear();
   vi.setSystemTime(now);
 });
 afterEach(() => {
@@ -140,87 +172,214 @@ afterEach(() => {
 });
 
 describe('Monthly tasks', () => {
-  it.each([100, 130])(
-    'continues a group of %i suggested tasks across pages with a single break',
-    async (count) => {
-      const repository = new MockGardenRepository(now);
-      const plan = await repository.getMonthlyTasks('dacha', '2026-05');
-      const [sample] = plan.tasks;
-      if (!sample) throw new Error('Missing example task');
-      const tasks = Array.from({ length: count + 1 }, (_, index) => ({
-        ...sample,
-        id: String(index),
-        isWeatherWindowOpen: index < count,
-        date: index < count ? '2026-05-27' : '2026-05-05',
-      }));
-      const progress = { total: tasks.length, completed: 0 };
-      const getPage = vi
-        .spyOn(repository, 'getMonthlyTasks')
-        .mockResolvedValueOnce({
-          ...plan,
-          progress,
-          tasks: tasks.slice(0, 100),
-          nextPageToken: 'more',
-        })
-        .mockResolvedValueOnce({
-          progress,
-          tasks: tasks.slice(100),
-          recommendationStatus: 'available',
-        });
-      const wrapper = await mountTasks(repository, 'dacha');
-      expect(getPage).toHaveBeenCalledTimes(1);
-      expect(wrapper.findAll('a.bg-deep-orange-lighten-3')).toHaveLength(100);
-      expect(wrapper.find('.monthly-plan__end').exists()).toBe(false);
-      const done = vi.fn();
-      wrapper
-        .getComponent(VInfiniteScroll)
-        .vm.$emit('load', { side: 'end', done });
-      await flushPromises();
-      expect(done).toHaveBeenCalledWith('empty');
-      expect(wrapper.findAll('a.bg-deep-orange-lighten-3')).toHaveLength(count);
-      expect(wrapper.text().match(/Подходящее время/g)).toHaveLength(1);
-      const items = wrapper.findAll('section [role="listitem"]');
-      expect(
-        items.filter((row) => row.classes('monthly-plan__start')),
-      ).toHaveLength(1);
-      expect(items[count - 1]?.classes('monthly-plan__end')).toBe(true);
-      expect(items[count]?.classes('monthly-plan__start')).toBe(true);
-      expect(items[count]?.get('time').text()).toBe('05.05');
-    },
-  );
+  it('starts with all three accordion groups collapsed, loads lazily and remembers expanded state', async () => {
+    const repository = new MockGardenRepository(now);
+    const getPage = vi.spyOn(repository, 'getMonthlyTasks');
+    const wrapper = await mountTasks(repository, 'dacha');
 
-  it('refreshes order and recommendations after completing and undoing a suggested task', async () => {
-    const wrapper = await mountTasks(new MockGardenRepository(now), 'dacha');
-    const links = () => wrapper.findAll('section [role="listitem"] a');
-    expect(links()[0]?.text()).toContain('Осмотреть яблони');
+    const headers = wrapper.findAll('section button.v-expansion-panel-title');
+    const [openHeader, waitingHeader, anyHeader] = headers;
+    if (!openHeader || !waitingHeader || !anyHeader) {
+      throw new Error('Expected three group headers');
+    }
+    expect(headers).toHaveLength(3);
+    expect([openHeader.text(), waitingHeader.text(), anyHeader.text()]).toEqual(
+      [
+        expect.stringContaining('Подходящее время'),
+        expect.stringContaining('Ожидают погоды'),
+        expect.stringContaining('В любую погоду'),
+      ],
+    );
+    expect(openHeader.text()).toContain('3');
+    expect(waitingHeader.text()).toContain('1');
+    expect(anyHeader.text()).toContain('106');
+    expect(openHeader.attributes('aria-expanded')).toBe('false');
+    expect(waitingHeader.attributes('aria-expanded')).toBe('false');
+    expect(anyHeader.attributes('aria-expanded')).toBe('false');
+    expect(openHeader.classes('monthly-plan__group-title--accent')).toBe(true);
+    expect(waitingHeader.classes('monthly-plan__group-title--accent')).toBe(
+      false,
+    );
+    expect(anyHeader.classes('monthly-plan__group-title--accent')).toBe(false);
+    expect(getPage).not.toHaveBeenCalled();
+    expect(wrapper.text()).not.toContain('Осмотреть яблони');
+    expect(wrapper.text()).not.toContain('Обработка яблони');
+
+    await openHeader.trigger('click');
+    await flushPromises();
+    expect(openHeader.attributes('aria-expanded')).toBe('true');
+    expect(waitingHeader.attributes('aria-expanded')).toBe('false');
+    expect(anyHeader.attributes('aria-expanded')).toBe('false');
+    expect(wrapper.findAll('section a.bg-deep-orange-lighten-3')).toHaveLength(
+      0,
+    );
+    expect(getPage).toHaveBeenCalledExactlyOnceWith('dacha', '2026-05', {
+      group: 'weather-open',
+    });
+    expect(wrapper.text()).toContain('Осмотреть яблони');
+
+    await waitingHeader.trigger('click');
+    await flushPromises();
+    expect(openHeader.attributes('aria-expanded')).toBe('true');
+    expect(waitingHeader.attributes('aria-expanded')).toBe('true');
+    expect(anyHeader.attributes('aria-expanded')).toBe('false');
+    expect(getPage).toHaveBeenCalledWith('dacha', '2026-05', {
+      group: 'weather-waiting',
+    });
+    expect(wrapper.text()).toContain('Обработка яблони');
+
+    await openHeader.trigger('click');
+    await flushPromises();
+    expect(openHeader.attributes('aria-expanded')).toBe('false');
+    expect(waitingHeader.attributes('aria-expanded')).toBe('true');
+    expect(anyHeader.attributes('aria-expanded')).toBe('false');
+    expect(wrapper.get(progressIndicator).attributes('aria-valuetext')).toBe(
+      'Выполнено 0 из 110',
+    );
+
+    wrapper.unmount();
+    const returned = await mountTasks(repository, 'dacha');
+    expect(
+      groupButton(returned, 'Подходящее время').attributes('aria-expanded'),
+    ).toBe('false');
+    expect(
+      groupButton(returned, 'Ожидают погоды').attributes('aria-expanded'),
+    ).toBe('true');
+    expect(
+      groupButton(returned, 'В любую погоду').attributes('aria-expanded'),
+    ).toBe('false');
+    expect(returned.text()).toContain('Обработка яблони');
+
+    await groupButton(returned, 'Ожидают погоды').trigger('click');
+    await flushPromises();
+    returned.unmount();
+
+    const reopened = await mountTasks(repository, 'dacha');
+    expect(
+      groupButton(reopened, 'Подходящее время').attributes('aria-expanded'),
+    ).toBe('false');
+    expect(
+      groupButton(reopened, 'Ожидают погоды').attributes('aria-expanded'),
+    ).toBe('false');
+    expect(
+      groupButton(reopened, 'В любую погоду').attributes('aria-expanded'),
+    ).toBe('false');
+  });
+
+  it('paginates 130 tasks inside weather-open without duplicating rows or reloading other groups', async () => {
+    const repository = new MockGardenRepository(now);
+    const page = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'weather-open',
+    });
+    const [sample] = page.tasks;
+    if (!sample) throw new Error('Missing example task');
+    const tasks = Array.from({ length: 130 }, (_, index) => ({
+      ...sample,
+      id: `open-${String(index)}`,
+      date: '2026-05-27',
+    }));
+    vi.spyOn(repository, 'getMonthlyPlanSummary').mockResolvedValue({
+      recommendationStatus: 'available',
+      progress: { total: 130, completed: 0 },
+      groups: [
+        { group: 'weather-open', count: 130 },
+        { group: 'weather-waiting', count: 0 },
+        { group: 'any-weather', count: 0 },
+      ],
+    });
+    const getPage = vi
+      .spyOn(repository, 'getMonthlyTasks')
+      .mockResolvedValueOnce({
+        tasks: tasks.slice(0, 100),
+        nextPageToken: 'more',
+      })
+      .mockResolvedValueOnce({
+        tasks: tasks.slice(100),
+      });
+
+    const wrapper = await mountTasks(repository, 'dacha');
+    expect(getPage).not.toHaveBeenCalled();
+    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await flushPromises();
+    expect(getPage).toHaveBeenCalledTimes(1);
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(100);
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('130');
+
+    const done = vi.fn();
+    wrapper
+      .getComponent(VInfiniteScroll)
+      .vm.$emit('load', { side: 'end', done });
+    await flushPromises();
+    expect(done).toHaveBeenCalledWith('empty');
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(130);
+  });
+
+  it('confirms ordinary task completion, shows timer snackbar with close and history link, and cancels safely', async () => {
+    const repository = new MockGardenRepository(now);
+    const wrapper = await mountTasks(repository, 'dacha');
+    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await flushPromises();
+    expect(
+      wrapper.find('a[href="/tasks/system-inspect-apples"]').exists(),
+    ).toBe(true);
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('3');
+
     await wrapper.vm.$router.push('/tasks/system-inspect-apples');
     await flushPromises();
-    await wrapper.getComponent(TaskDetails).get('button').trigger('click');
+    const initialHistory = await repository.getCareRecords('dacha');
+
+    let dialog = await openCompleteConfirmation(wrapper);
+    expect(dialog.text()).toContain('Отметить задачу выполненной?');
+    expect(dialog.text()).toContain(
+      'Задача «Осмотреть яблони» будет отмечена выполненной и перенесена в историю ухода.',
+    );
+    await dialogButton(dialog, 'Отмена').trigger('click');
     await flushPromises();
-    expect(links()[0]?.text()).toContain('Проверить состояние роз');
-    expect(links()[2]?.text()).toContain('Осмотреть яблони');
-    expect(links()[2]?.classes('bg-deep-orange-lighten-3')).toBe(false);
+    expect(new DOMWrapper(document.body).find('[role="dialog"]').exists()).toBe(
+      false,
+    );
+    expect(
+      wrapper.find('a[href="/tasks/system-inspect-apples"]').exists(),
+    ).toBe(true);
+    expect(await repository.getCareRecords('dacha')).toEqual(initialHistory);
+
+    dialog = await openCompleteConfirmation(wrapper);
+    await dialogButton(dialog, 'Подтвердить').trigger('click');
+    await flushPromises();
+
+    expect(
+      wrapper.find('a[href="/tasks/system-inspect-apples"]').exists(),
+    ).toBe(false);
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('2');
+    expect(wrapper.get(progressIndicator).attributes('aria-valuetext')).toBe(
+      'Выполнено 1 из 110',
+    );
     expect(wrapper.getComponent(TaskDetails).text()).not.toContain(
       'Подходящее время',
     );
-    const undo = new DOMWrapper(document.body)
-      .findAll('button')
-      .find((button) => button.text() === 'Отменить');
-    if (!undo) throw new Error('Missing undo action');
-    await undo.trigger('click');
+
+    const body = new DOMWrapper(document.body);
+    const snackbar = body.get('.v-snackbar');
+    expect(snackbar.find('.v-snackbar__timer').exists()).toBe(true);
+    expect(snackbar.text()).toContain('Задача перемещена в историю ухода');
+    expect(snackbar.text()).not.toContain('Отменить');
+    const historyLink = snackbar.get('a[href="/plots/dacha/history"]');
+    expect(historyLink.text()).toBe('историю ухода');
+    await snackbar
+      .get('button[aria-label="Закрыть уведомление"]')
+      .trigger('click');
     await flushPromises();
-    expect(links()[0]?.text()).toContain('Осмотреть яблони');
-    expect(links()[0]?.classes('bg-deep-orange-lighten-3')).toBe(true);
-    expect(wrapper.getComponent(TaskDetails).text()).toContain(
-      'Подходящее время',
-    );
+    expect(body.find('.v-snackbar').exists()).toBe(false);
+
     await wrapper.setProps({ requestedPlotId: 'home' });
     await flushPromises();
     expect(wrapper.text()).toContain('Сейчас нет подходящих работ по погоде.');
-    expect(links()[0]?.classes('bg-deep-orange-lighten-3')).toBe(false);
+    const openHeader = groupButton(wrapper, 'Подходящее время');
+    expect(openHeader.text()).toContain('0');
+    expect(openHeader.classes('monthly-plan__group-title--accent')).toBe(false);
   });
 
-  it('shows progress for the whole month before loading the remaining tasks', async () => {
+  it('shows progress for the whole month before loading remaining pages', async () => {
     const repository = new MockGardenRepository(now);
     const late = await repository.createTask({
       plotId: 'dacha',
@@ -230,11 +389,14 @@ describe('Monthly tasks', () => {
     await repository.completeTask(late.id, {
       performedAt: '2026-05-31T08:00:00Z',
     });
-    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const readSummary = vi.spyOn(repository, 'getMonthlyPlanSummary');
     const wrapper = await mountTasks(repository, 'dacha');
 
-    expect(readPlan).toHaveBeenCalledExactlyOnceWith('dacha', '2026-05');
-    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(100);
+    expect(readSummary).toHaveBeenCalledExactlyOnceWith('dacha', '2026-05');
+    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await groupButton(wrapper, 'В любую погоду').trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(103);
     expect(wrapper.text()).not.toContain(late.title);
     const progress = wrapper.get(progressIndicator);
     expect(progress.attributes('aria-valuetext')).toBe('Выполнено 1 из 111');
@@ -247,7 +409,7 @@ describe('Monthly tasks', () => {
     expect(wrapper.text()).toMatch(/0,9\s*%/);
   });
 
-  it('shows the empty month without a progress indicator', async () => {
+  it('shows the empty month without a progress indicator or groups', async () => {
     const repository = new MockGardenRepository(now);
     const home = await repository.getPlot('home');
     if (!home) throw new Error('Expected the home plot');
@@ -259,15 +421,23 @@ describe('Monthly tasks', () => {
 
     expect(wrapper.text()).toContain('На этот месяц работ пока нет.');
     expect(wrapper.find(progressIndicator).exists()).toBe(false);
+    expect(
+      wrapper.findAll('section button.v-expansion-panel-title'),
+    ).toHaveLength(0);
   });
 
-  it('validates treatment fields, keeps the draft on a save failure and sends the plot time as UTC', async () => {
+  it('validates treatment fields, hides completed treatment and shows history snackbar without undo', async () => {
     const repository = new MockGardenRepository(now);
     const save = vi
       .spyOn(repository, 'completeTask')
       .mockRejectedValueOnce(new Error('Offline'));
     const wrapper = await mountTasks(repository, 'dacha');
-    const row = wrapper.get('a[href="/tasks/system-treat-apples"]');
+    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('a[href="/tasks/system-treat-apples"]').exists()).toBe(
+      true,
+    );
+
     await wrapper.vm.$router.push('/tasks/system-treat-apples');
     await flushPromises();
     const action = wrapper.getComponent(TaskDetails).get('button');
@@ -283,7 +453,6 @@ describe('Monthly tasks', () => {
     expect(
       dialog.get<HTMLInputElement>('input[type="time"]').element.value,
     ).toBe('00:00');
-    expect(row.text()).not.toContain('Выполнена');
 
     await dialog
       .findAll('button')
@@ -334,7 +503,6 @@ describe('Monthly tasks', () => {
     expect(body.get('.error-notification [role="alert"]').text()).toContain(
       'Не удалось отметить задачу выполненной',
     );
-    expect(row.text()).not.toContain('Выполнена');
     expect(date.element.value).toBe('30.04.2026');
     expect(time.element.value).toBe('00:45');
     expect(product.element.value).toBe('Препарат');
@@ -349,10 +517,31 @@ describe('Monthly tasks', () => {
       dosage: 'Записанная дозировка',
     });
     expect(body.find('[role="dialog"]').exists()).toBe(false);
-    expect(row.text()).toContain('Выполнена');
+    expect(wrapper.find('a[href="/tasks/system-treat-apples"]').exists()).toBe(
+      false,
+    );
+    expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('0');
+
+    const snackbar = body.get('.v-snackbar');
+    expect(snackbar.find('.v-snackbar__timer').exists()).toBe(true);
+    expect(snackbar.text()).toContain('Задача перемещена в историю ухода');
+    expect(snackbar.text()).not.toContain('Отменить');
+    expect(
+      snackbar.find('button[aria-label="Закрыть уведомление"]').exists(),
+    ).toBe(true);
+    const historyLink = snackbar.get<HTMLAnchorElement>(
+      'a[href="/plots/dacha/history"]',
+    );
+    await historyLink.trigger('click');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flushPromises();
+    expect(wrapper.vm.$router.currentRoute.value.fullPath).toBe(
+      '/plots/dacha/history',
+    );
+    expect(body.find('.v-snackbar').exists()).toBe(false);
   });
 
-  it('marks an ordinary task only after saving and undoes the exact record', async () => {
+  it('shows 100% progress and three zero-count groups when every task is completed', async () => {
     const repository = new MockGardenRepository(now);
     const finish = repository.completeTask.bind(repository);
     const deferred = Promise.withResolvers<undefined>();
@@ -362,154 +551,157 @@ describe('Monthly tasks', () => {
         await deferred.promise;
         return finish(id, input);
       });
-    const undo = vi.spyOn(repository, 'undoTaskCompletion');
-    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const readSummary = vi.spyOn(repository, 'getMonthlyPlanSummary');
     const wrapper = await mountTasks(repository, 'home');
-    const title = 'Осмотреть места для будущих посадок';
-    const row = wrapper.get('a[href="/tasks/system-inspect-beds"]');
+    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('a[href="/tasks/system-inspect-beds"]').exists()).toBe(
+      true,
+    );
     await wrapper.vm.$router.push('/tasks/system-inspect-beds');
     await flushPromises();
-    const action = wrapper
-      .getComponent(TaskDetails)
-      .get<HTMLButtonElement>('button');
-    action.element.click();
-    action.element.click();
+    const dialog = await openCompleteConfirmation(wrapper);
+    const confirmButton = dialogButton(dialog, 'Подтвердить');
+    confirmButton.element.click();
+    confirmButton.element.click();
     await flushPromises();
     expect(save).toHaveBeenCalledExactlyOnceWith('system-inspect-beds', {
       performedAt: '2026-04-30T21:00:00Z',
     });
-    expect(row.text()).not.toContain('Выполнена');
-    expect(action.element.disabled).toBe(true);
+    expect(confirmButton.element.disabled).toBe(true);
     expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
       '0',
     );
-    expect(readPlan).toHaveBeenCalledTimes(1);
+    expect(readSummary).toHaveBeenCalledTimes(1);
+
     deferred.resolve(undefined);
     await flushPromises();
 
-    expect(row.text()).toContain('Выполнена');
+    expect(new DOMWrapper(document.body).find('[role="dialog"]').exists()).toBe(
+      false,
+    );
+    expect(wrapper.find('a[href="/tasks/system-inspect-beds"]').exists()).toBe(
+      false,
+    );
     expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
       '1',
     );
     expect(wrapper.text()).toMatch(/100\s*%/);
-    expect(readPlan).toHaveBeenLastCalledWith('home', '2026-05');
-    const [record] = await repository.getCareRecords('home');
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('0');
+    expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('0');
+    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('0');
+    expect(
+      groupButton(wrapper, 'Подходящее время').classes(
+        'monthly-plan__group-title--accent',
+      ),
+    ).toBe(false);
+    expect(readSummary).toHaveBeenLastCalledWith('home', '2026-05');
+
     const body = new DOMWrapper(document.body);
-    expect(body.text()).toContain(`Задача «${title}» выполнена`);
-    const undoButton = body
-      .findAll('button')
-      .find((button) => button.text() === 'Отменить');
-    await undoButton?.trigger('click');
-    await flushPromises();
-    expect(undo).toHaveBeenCalledExactlyOnceWith(
-      'system-inspect-beds',
-      record?.id,
-    );
-    expect(row.text()).not.toContain('Выполнена');
-    expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
-      '0',
-    );
-    expect(await repository.getCareRecords('home')).toEqual([]);
+    expect(body.text()).toContain('Задача перемещена в историю ухода');
+    expect(await repository.getCareRecords('home')).toHaveLength(1);
   });
 
-  it('ignores a completion summary that arrives after the undo summary', async () => {
+  it('ignores an outdated summary refresh that resolves after a newer completion summary', async () => {
     const repository = new MockGardenRepository(now);
-    const wrapper = await mountTasks(repository, 'home');
-    const lateRead = Promise.withResolvers<MonthlyTasksPage>();
-    vi.spyOn(repository, 'getMonthlyTasks').mockReturnValueOnce(
+    const wrapper = await mountTasks(repository, 'dacha');
+    const lateRead = Promise.withResolvers<MonthlyPlanSummary>();
+    vi.spyOn(repository, 'getMonthlyPlanSummary').mockReturnValueOnce(
       lateRead.promise,
     );
-    await wrapper.vm.$router.push('/tasks/system-inspect-beds');
+    await wrapper.vm.$router.push('/tasks/system-inspect-apples');
     await flushPromises();
-    await wrapper.getComponent(TaskDetails).get('button').trigger('click');
+    let dialog = await openCompleteConfirmation(wrapper);
+    await dialogButton(dialog, 'Подтвердить').trigger('click');
     await flushPromises();
     expect(wrapper.find(progressIndicator).exists()).toBe(false);
-    const completedPage = await repository.getMonthlyTasks('home', '2026-05');
+    const firstSummary = await repository.getMonthlyPlanSummary(
+      'dacha',
+      '2026-05',
+    );
 
-    const undo = new DOMWrapper(document.body)
-      .findAll('button')
-      .find((button) => button.text() === 'Отменить');
-    if (!undo) throw new Error('Expected an undo action');
-    await undo.trigger('click');
+    await wrapper.vm.$router.push('/tasks/system-inspect-roses');
     await flushPromises();
-    lateRead.resolve(completedPage);
+    dialog = await openCompleteConfirmation(wrapper);
+    await dialogButton(dialog, 'Подтвердить').trigger('click');
+    await flushPromises();
+    lateRead.resolve(firstSummary);
     await flushPromises();
 
     expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
-      '0',
+      '2',
     );
   });
 
   it('retries a failed progress refresh without replacing the loaded plan', async () => {
     const repository = new MockGardenRepository(now);
     const wrapper = await mountTasks(repository, 'dacha');
-    const readPlan = vi
-      .spyOn(repository, 'getMonthlyTasks')
+    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await groupButton(wrapper, 'В любую погоду').trigger('click');
+    await flushPromises();
+    const readSummary = vi
+      .spyOn(repository, 'getMonthlyPlanSummary')
       .mockRejectedValueOnce(new Error('Progress unavailable'));
     await wrapper.vm.$router.push('/tasks/system-inspect-apples');
     await flushPromises();
-    await wrapper.getComponent(TaskDetails).get('button').trigger('click');
+    const dialog = await openCompleteConfirmation(wrapper);
+    await dialogButton(dialog, 'Подтвердить').trigger('click');
     await flushPromises();
 
     expect(wrapper.find(progressIndicator).exists()).toBe(false);
     const alert = wrapper.get('section [role="alert"]');
     expect(alert.text()).toBe('Не удалось обновить месячный план.');
-    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(100);
-    await wrapper.get('section button:not([aria-label])').trigger('click');
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(103);
+    const retry = wrapper
+      .findAll('section button')
+      .find((button) => button.text() === 'Повторить');
+    if (!retry) throw new Error('Missing retry button');
+    await retry.trigger('click');
     await flushPromises();
 
-    expect(readPlan).toHaveBeenLastCalledWith('dacha', '2026-05');
+    expect(readSummary).toHaveBeenLastCalledWith('dacha', '2026-05');
     expect(wrapper.get(progressIndicator).attributes('aria-valuetext')).toBe(
       'Выполнено 1 из 110',
     );
     expect(wrapper.find('.monthly-plan__pagination').exists()).toBe(true);
   });
 
-  it('allows a completion retry and keeps the undo action available after a failure', async () => {
+  it('allows a completion retry from the confirmation dialog after a failure', async () => {
     const repository = new MockGardenRepository(now);
     const save = vi
       .spyOn(repository, 'completeTask')
       .mockRejectedValueOnce(new Error('Offline'));
-    const undo = vi
-      .spyOn(repository, 'undoTaskCompletion')
-      .mockRejectedValueOnce(new Error('Offline'));
     const wrapper = await mountTasks(repository, 'home');
-    const row = wrapper.get('a[href="/tasks/system-inspect-beds"]');
+    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await flushPromises();
     await wrapper.vm.$router.push('/tasks/system-inspect-beds');
     await flushPromises();
-    const action = wrapper
-      .getComponent(TaskDetails)
-      .get<HTMLButtonElement>('button');
-    await action.trigger('click');
+    const dialog = await openCompleteConfirmation(wrapper);
+    const confirmButton = dialogButton(dialog, 'Подтвердить');
+    await confirmButton.trigger('click');
     await flushPromises();
     const body = new DOMWrapper(document.body);
     expect(body.get('[role="alert"]').text()).toContain(
       'Не удалось отметить задачу выполненной',
     );
-    expect(row.text()).not.toContain('Выполнена');
-    expect(action.element.disabled).toBe(false);
-    await action.trigger('click');
+    expect(wrapper.find('a[href="/tasks/system-inspect-beds"]').exists()).toBe(
+      true,
+    );
+    expect(confirmButton.element.disabled).toBe(false);
+    await confirmButton.trigger('click');
     await flushPromises();
     expect(save).toHaveBeenCalledTimes(2);
-    expect(row.text()).toContain('Выполнена');
-
-    const undoButton = body
-      .findAll('button')
-      .find((button) => button.text() === 'Отменить');
-    await undoButton?.trigger('click');
-    await flushPromises();
-    expect(body.get('[role="alert"]').text()).toContain(
-      'Не удалось отменить отметку',
+    expect(body.find('[role="dialog"]').exists()).toBe(false);
+    expect(wrapper.find('a[href="/tasks/system-inspect-beds"]').exists()).toBe(
+      false,
     );
-    expect(row.text()).toContain('Выполнена');
-    await undoButton?.trigger('click');
-    await flushPromises();
-    expect(undo).toHaveBeenCalledTimes(2);
-    expect(row.text()).not.toContain('Выполнена');
   });
 
   it('shows a linked plant below the task title in the plan and in the details header', async () => {
     const wrapper = await mountTasks(new MockGardenRepository(now), 'dacha');
+    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await flushPromises();
     const link = wrapper.get<HTMLAnchorElement>(
       'a[href="/tasks/system-inspect-apples"]',
     );
@@ -547,6 +739,8 @@ describe('Monthly tasks', () => {
       date: '2026-05-01',
     });
     const wrapper = await mountTasks(repository, 'home');
+    await groupButton(wrapper, 'В любую погоду').trigger('click');
+    await flushPromises();
     const link = wrapper.get<HTMLAnchorElement>(`a[href="/tasks/${task.id}"]`);
     expect(link.findAll('span.d-block').map((part) => part.text())).toEqual([
       task.title,
@@ -559,10 +753,13 @@ describe('Monthly tasks', () => {
     expect(details.get('h1').text()).toContain(task.title);
     expect(details.get('header .text-body-2').text()).toBe('Дом');
     expect(details.text()).not.toContain('Инструкция');
-    await details.get('button').trigger('click');
+    const dialog = await openCompleteConfirmation(wrapper);
+    await dialogButton(dialog, 'Подтвердить').trigger('click');
     await flushPromises();
-    expect(new DOMWrapper(document.body).get('.v-snackbar').text()).toContain(
-      'Моя задача',
+    const snackbar = new DOMWrapper(document.body).get('.v-snackbar');
+    expect(snackbar.text()).toContain('Моя задача');
+    expect(snackbar.get('a[href="/plots/home/history"]').text()).toBe(
+      'историю ухода',
     );
 
     await wrapper.vm.$router.push('/tasks/missing');
@@ -577,12 +774,12 @@ describe('Monthly tasks', () => {
   it('offers a working garden link when there are no plots', async () => {
     const repository = new MockGardenRepository(now);
     vi.spyOn(repository, 'getPlots').mockResolvedValue([]);
-    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const readSummary = vi.spyOn(repository, 'getMonthlyPlanSummary');
     const wrapper = await mountTasks(repository);
 
     expect(wrapper.text()).toContain('У вас пока нет участков');
     expect(wrapper.get('a[href="/garden"]').text()).toBe('Мой сад');
-    expect(readPlan).not.toHaveBeenCalled();
+    expect(readSummary).not.toHaveBeenCalled();
   });
 
   it('shows a single plot by name and falls back from an invalid selection', async () => {
@@ -598,20 +795,24 @@ describe('Monthly tasks', () => {
       false,
     );
     expect(wrapper.find('input[role="combobox"]').exists()).toBe(false);
+    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await flushPromises();
     expect(wrapper.text()).toContain('Осмотреть места для будущих посадок');
   });
 
   it('opens the requested plot and switches the location, weather and plan', async () => {
     const repository = new MockGardenRepository(now);
-    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const readSummary = vi.spyOn(repository, 'getMonthlyPlanSummary');
     const wrapper = await mountTasks(repository, 'home');
 
     expect(wrapper.get('button[aria-pressed="true"]').text()).toBe('Дом');
     expect(wrapper.text()).toContain('Воронеж, Железнодорожный район');
     expect(wrapper.text()).toContain('+16 °C');
     expect(wrapper.text()).toContain('Задачи на май');
-    expect(readPlan).toHaveBeenCalledExactlyOnceWith('home', '2026-05');
+    expect(readSummary).toHaveBeenCalledExactlyOnceWith('home', '2026-05');
     expect(wrapper.text()).not.toContain('Осмотреть яблони');
+    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await flushPromises();
 
     await wrapper.get('button[aria-pressed="false"]').trigger('click');
     expect(wrapper.getComponent(MonthlyTasks).emitted('selectPlot')).toEqual([
@@ -675,11 +876,14 @@ describe('Monthly tasks', () => {
       name: 'West garden',
       location: { ...dacha.location, timezone: 'America/Los_Angeles' },
     });
-    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const readSummary = vi.spyOn(repository, 'getMonthlyPlanSummary');
     const wrapper = await mountTasks(repository, localPlot.id);
 
     expect(wrapper.text()).toContain('Задачи на апрель');
-    expect(readPlan).toHaveBeenCalledExactlyOnceWith(localPlot.id, '2026-04');
+    expect(readSummary).toHaveBeenCalledExactlyOnceWith(
+      localPlot.id,
+      '2026-04',
+    );
   });
 
   it('shows the local date only while the plot and device have different calendar days', async () => {
@@ -710,10 +914,13 @@ describe('Monthly tasks', () => {
 
   it('ignores late results from the previous plot and keeps the plan when weather fails', async () => {
     const repository = new MockGardenRepository(now);
-    const seededTasks = await repository.getMonthlyTasks('dacha', '2026-05');
-    const latePlan = Promise.withResolvers<MonthlyTasksPage>();
+    const seededSummary = await repository.getMonthlyPlanSummary(
+      'dacha',
+      '2026-05',
+    );
+    const latePlan = Promise.withResolvers<MonthlyPlanSummary>();
     const lateWeather = Promise.withResolvers<WeatherForecast | null>();
-    vi.spyOn(repository, 'getMonthlyTasks').mockImplementationOnce(
+    vi.spyOn(repository, 'getMonthlyPlanSummary').mockImplementationOnce(
       () => latePlan.promise,
     );
     vi.spyOn(repository, 'getCurrentWeather')
@@ -725,19 +932,19 @@ describe('Monthly tasks', () => {
     expect(wrapper.text()).toContain('Загружаем погоду');
     await wrapper.setProps({ requestedPlotId: 'home' });
     await flushPromises();
-    latePlan.resolve(seededTasks);
+    latePlan.resolve(seededSummary);
     lateWeather.resolve({ condition: 'sunny', temperature: 99 });
     await flushPromises();
 
     expect(wrapper.text()).toContain('Погода пока недоступна');
-    expect(wrapper.text()).toContain('Осмотреть места для будущих посадок');
+    expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('1');
     expect(wrapper.text()).not.toContain('Осмотреть яблони');
     expect(wrapper.text()).not.toContain('99 °C');
   });
 
   it('retries a failed plan read while keeping the weather visible', async () => {
     const repository = new MockGardenRepository(now);
-    vi.spyOn(repository, 'getMonthlyTasks').mockRejectedValueOnce(
+    vi.spyOn(repository, 'getMonthlyPlanSummary').mockRejectedValueOnce(
       new Error('Plan unavailable'),
     );
     const wrapper = await mountTasks(repository, 'dacha');
@@ -749,8 +956,11 @@ describe('Monthly tasks', () => {
     await wrapper.get('section button:not([aria-label])').trigger('click');
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Осмотреть яблони');
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('3');
+    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Осмотреть яблони');
   });
 
   it('opens on the plot day and limits selection to the plan month', async () => {
@@ -797,12 +1007,12 @@ describe('Monthly tasks', () => {
     expect(dialog.text()).toContain('Укажите корректную дату.');
   });
 
-  it('shows a global error, retries the draft and updates the selected plan in recommendation order', async () => {
+  it('shows a global error, retries the draft and adds the user task to any-weather', async () => {
     const repository = new MockGardenRepository(now);
     const createTask = vi
       .spyOn(repository, 'createTask')
       .mockRejectedValueOnce(new Error('Save unavailable'));
-    const readPlan = vi.spyOn(repository, 'getMonthlyTasks');
+    const readSummary = vi.spyOn(repository, 'getMonthlyPlanSummary');
     const wrapper = await mountTasks(repository, 'dacha');
     const dialog = await openTaskForm(wrapper);
     const title = dialog.get<HTMLInputElement>('input[type="text"]');
@@ -819,7 +1029,7 @@ describe('Monthly tasks', () => {
     expect(title.element.value).toBe('  Подготовить садовый инструмент  ');
     expect(date.element.value).toBe('10.05.2026');
     expect(wrapper.text()).not.toContain('Подготовить садовый инструмент');
-    expect(readPlan).toHaveBeenCalledTimes(1);
+    expect(readSummary).toHaveBeenCalledTimes(1);
 
     await dialog.get('form').trigger('submit');
     await flushPromises();
@@ -829,22 +1039,20 @@ describe('Monthly tasks', () => {
       title: 'Подготовить садовый инструмент',
       date: '2026-05-10',
     });
-    expect(readPlan).toHaveBeenLastCalledWith('dacha', '2026-05');
+    expect(readSummary).toHaveBeenLastCalledWith('dacha', '2026-05');
     expect(wrapper.get(progressIndicator).attributes('aria-valuemax')).toBe(
       '111',
     );
+    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('107');
     expect(
       wrapper
         .findAll('section [role="listitem"]')
-        .slice(0, 5)
+        .slice(0, 2)
         .map((row) => [
           row.get('time').attributes('datetime'),
           row.get('a .text-body-1').text(),
         ]),
     ).toEqual([
-      ['2026-05-05', 'Осмотреть яблони'],
-      ['2026-05-12', 'Проверить состояние роз'],
-      ['2026-05-27', 'Первичная обработка груш'],
       ['2026-05-10', 'Подготовить садовый инструмент'],
       ['2026-05-19', 'Санитарная обрезка смородины'],
     ]);
@@ -856,7 +1064,7 @@ describe('Monthly tasks', () => {
     expect(wrapper.text()).toContain('Подготовить садовый инструмент');
   });
 
-  it('shows a newly added task beyond the first page once even after loading its page', async () => {
+  it('shows a newly added task beyond the first page of any-weather once', async () => {
     const repository = new MockGardenRepository(now);
     const wrapper = await mountTasks(repository, 'dacha');
     const dialog = await openTaskForm(wrapper);
@@ -868,10 +1076,63 @@ describe('Monthly tasks', () => {
 
     const rows = wrapper.findAll('section [role="listitem"]');
     expect(wrapper.findComponent(VInfiniteScroll).exists()).toBe(false);
-    expect(rows).toHaveLength(111);
+    expect(rows).toHaveLength(107);
     expect(
       rows.filter((row) => row.get('a span.d-block').text() === title),
     ).toHaveLength(1);
     expect(rows.at(-1)?.get('time').attributes('datetime')).toBe('2026-05-29');
+  });
+
+  it('shows unavailable forecast retry while keeping all three groups accessible', async () => {
+    let intervals = [
+      { start: '2026-04-30T21:00:00Z', end: '2026-04-30T22:00:00Z' },
+      {
+        start: '2026-04-30T22:00:00Z',
+        end: '2026-05-01T03:00:00Z',
+        precipitationMm: 0,
+        temperatureC: 18,
+        windMs: 2,
+      },
+    ];
+    const repository = new MockGardenRepository(now, () => intervals);
+    const wrapper = await mountTasks(repository, 'dacha');
+
+    expect(wrapper.text()).toContain(
+      'Прогноз для рекомендаций пока недоступен.',
+    );
+    const openHeader = groupButton(wrapper, 'Подходящее время');
+    expect(openHeader.text()).toContain('0');
+    expect(openHeader.classes('monthly-plan__group-title--accent')).toBe(false);
+    expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('4');
+    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('106');
+    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Осмотреть яблони');
+
+    intervals = [
+      {
+        start: '2026-04-30T21:00:00Z',
+        end: '2026-05-01T03:00:00Z',
+        precipitationMm: 0,
+        temperatureC: 18,
+        windMs: 2,
+      },
+    ];
+    const retry = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Повторить');
+    if (!retry) throw new Error('Missing forecast retry action');
+    await retry.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain(
+      'Прогноз для рекомендаций пока недоступен.',
+    );
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('3');
+    expect(
+      groupButton(wrapper, 'Подходящее время').classes(
+        'monthly-plan__group-title--accent',
+      ),
+    ).toBe(true);
   });
 });

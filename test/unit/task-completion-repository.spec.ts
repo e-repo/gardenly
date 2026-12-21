@@ -14,11 +14,13 @@ describe('Task details and completion repository', () => {
     const repository = createRepository();
     await expect(repository.getTask('missing')).resolves.toBeNull();
 
-    const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05');
+    const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'weather-waiting',
+    });
     const details = await repository.getTask(normalTaskId);
     expect(tasks[0]).toEqual({
       ...details?.task,
-      isWeatherWindowOpen: Boolean(details?.weatherWindow),
+      weatherGroup: 'weather-waiting',
       target: details?.target,
     });
     expect(details?.instruction).toContain('Осмотрите ствол');
@@ -43,12 +45,13 @@ describe('Task details and completion repository', () => {
     const { nextPageToken: pageToken } = await repository.getMonthlyTasks(
       'dacha',
       '2026-05',
-      { pageSize: 3 },
+      { group: 'weather-waiting', pageSize: 2 },
     );
     if (!pageToken) throw new Error('Expected a continuation');
 
     const getPage = () =>
       repository.getMonthlyTasks('dacha', '2026-05', {
+        group: 'weather-waiting',
         pageSize: 1,
         pageToken,
       });
@@ -84,6 +87,7 @@ describe('Task details and completion repository', () => {
     };
     const readLabels = async () => {
       const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05', {
+        group: 'weather-waiting',
         pageSize: 1,
       });
       const details = await repository.getTask(normalTaskId);
@@ -118,12 +122,13 @@ describe('Task details and completion repository', () => {
     expect(first).toEqual(simultaneous);
     expect(first).toEqual(retry);
     expect(first.task.status).toBe('completed');
-    const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05');
-    expect(tasks.find(({ id }) => id === normalTaskId)).toEqual({
-      ...first.task,
-      isWeatherWindowOpen: false,
-      target: 'Яблоня Антоновка · у забора',
+    const { tasks } = await repository.getMonthlyTasks('dacha', '2026-05', {
+      group: 'weather-waiting',
     });
+    expect(tasks.some(({ id }) => id === normalTaskId)).toBe(false);
+    expect(
+      (await repository.getMonthlyPlanSummary('dacha', '2026-05')).progress,
+    ).toEqual({ total: 110, completed: 1 });
     expect((await repository.getTask(normalTaskId))?.task).toEqual(first.task);
     expect(await repository.getCareRecords('dacha')).toEqual(
       expect.arrayContaining([
@@ -143,30 +148,6 @@ describe('Task details and completion repository', () => {
       original.length + 1,
     );
     expect(await createRepository().getCareRecords('dacha')).toEqual(original);
-  });
-
-  it('undoes only the matching completion and ignores a late undo after a new completion', async () => {
-    const repository = createRepository();
-    const original = await repository.getCareRecords('dacha');
-    const first = await repository.completeTask(normalTaskId, { performedAt });
-    await expect(
-      repository.undoTaskCompletion(normalTaskId, first.recordId),
-    ).resolves.toMatchObject({ status: 'open' });
-    await expect(repository.getCareRecords('dacha')).resolves.toEqual(original);
-
-    const next = await repository.completeTask(normalTaskId, { performedAt });
-    expect(next.recordId).not.toBe(first.recordId);
-    await expect(
-      repository.undoTaskCompletion(normalTaskId, first.recordId),
-    ).resolves.toEqual(next.task);
-    const history = await repository.getCareRecords('dacha');
-    expect(history).toHaveLength(original.length + 1);
-    expect(history).toEqual(
-      expect.arrayContaining([
-        ...original,
-        expect.objectContaining({ id: next.recordId }),
-      ]),
-    );
   });
 
   it('rejects missing, invalid and noncanonical treatment data without changing history', async () => {
@@ -213,9 +194,6 @@ describe('Task details and completion repository', () => {
       taskId: treatmentId,
       type: 'treatment',
     });
-    await expect(
-      repository.undoTaskCompletion(treatmentId, recordId),
-    ).rejects.toThrow();
     expect(await repository.getCareRecords('dacha')).toContainEqual(saved);
   });
 });

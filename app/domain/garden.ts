@@ -132,8 +132,21 @@ export interface NewTaskInput {
   date: string;
 }
 
+export const monthlyTaskGroups = [
+  'weather-open',
+  'weather-waiting',
+  'any-weather',
+] as const;
+
+export type MonthlyTaskGroup = (typeof monthlyTaskGroups)[number];
+
+export interface MonthlyTaskGroupSummary {
+  group: MonthlyTaskGroup;
+  count: number;
+}
+
 export interface MonthlyTask extends Task {
-  isWeatherWindowOpen: boolean;
+  weatherGroup: MonthlyTaskGroup;
   target?: string;
 }
 
@@ -142,14 +155,19 @@ export interface MonthlyPlanProgress {
   completed: number;
 }
 
-export interface MonthlyTasksPage {
+export interface MonthlyPlanSummary {
   recommendationStatus: RecommendationStatus;
-  tasks: MonthlyTask[];
   progress: MonthlyPlanProgress;
+  groups: MonthlyTaskGroupSummary[];
+}
+
+export interface MonthlyTasksPage {
+  tasks: MonthlyTask[];
   nextPageToken?: string;
 }
 
 export interface MonthlyTasksPageRequest {
+  group: MonthlyTaskGroup;
   pageSize?: number;
   pageToken?: string;
 }
@@ -235,15 +253,18 @@ export interface GardenRepository {
   ): Promise<PlantsPage>;
   getCultures(): Promise<Culture[]>;
   getCurrentWeather(plotId: string): Promise<WeatherForecast | null>;
+  getMonthlyPlanSummary(
+    plotId: string,
+    month: string,
+  ): Promise<MonthlyPlanSummary>;
   getMonthlyTasks(
     plotId: string,
     month: string,
-    page?: MonthlyTasksPageRequest,
+    page: MonthlyTasksPageRequest,
   ): Promise<MonthlyTasksPage>;
   createTask(input: NewTaskInput): Promise<Task>;
   getTask(id: string): Promise<TaskDetails | null>;
   completeTask(id: string, input: CompleteTaskInput): Promise<TaskCompletion>;
-  undoTaskCompletion(id: string, recordId: string): Promise<Task>;
   createCareRecord(plotId: string, input: ManualCareInput): Promise<CareRecord>;
   updateCareRecord(id: string, input: ManualCareInput): Promise<CareRecord>;
   getCareRecordsPage(

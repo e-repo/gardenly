@@ -15,8 +15,11 @@ const completion = useTaskCompletionStore();
 const { locale, t } = useI18n();
 const state = shallowRef<DetailsState>({ status: 'loading' });
 const reload = shallowRef(0);
+const confirmOpen = shallowRef(false);
 const treatmentOpen = shallowRef(false);
 const titleId = useId();
+const confirmTitleId = useId();
+const confirmDescriptionId = useId();
 
 const taskContext = computed(() => {
   if (state.value.status !== 'ready') return '';
@@ -47,13 +50,6 @@ const recommendation = computed(() => {
   };
 });
 
-watch(
-  () => completion.lastChangedTask,
-  (task) => {
-    if (task?.id === props.taskId && task.status === 'open') reload.value += 1;
-  },
-);
-
 const backLink = computed(() => ({
   path: '/tasks',
   query: state.value.status === 'ready' ? { plotId: state.value.plot.id } : {},
@@ -71,6 +67,7 @@ watch(
   [() => props.taskId, reload],
   async ([taskId], _previous, onCleanup) => {
     state.value = { status: 'loading' };
+    confirmOpen.value = false;
     treatmentOpen.value = false;
     const request = new AbortController();
     const isCurrent = () => !request.signal.aborted;
@@ -105,7 +102,15 @@ function markTask(): void {
     return;
   }
 
-  void completion.complete(task);
+  confirmOpen.value = true;
+}
+
+async function confirmComplete(): Promise<void> {
+  if (state.value.status !== 'ready') return;
+  const { task } = state.value.details;
+  if (await completion.complete(task)) {
+    confirmOpen.value = false;
+  }
 }
 </script>
 
@@ -217,6 +222,46 @@ function markTask(): void {
       >
         {{ $t('pages.tasks.completion.mark') }}
       </v-btn>
+      <v-dialog
+        v-if="confirmOpen"
+        :model-value="true"
+        max-width="400"
+        :persistent="completion.pending.has(state.details.task.id)"
+        :aria-labelledby="confirmTitleId"
+        :aria-describedby="confirmDescriptionId"
+        @update:model-value="!$event && (confirmOpen = false)"
+      >
+        <v-card>
+          <v-card-title :id="confirmTitleId" class="text-wrap">
+            {{ $t('pages.tasks.completion.confirmTitle') }}
+          </v-card-title>
+          <v-card-text :id="confirmDescriptionId">
+            {{
+              $t('pages.tasks.completion.confirmDescription', {
+                title: state.details.task.title,
+              })
+            }}
+          </v-card-text>
+          <v-card-actions class="flex-wrap">
+            <v-btn
+              :min-height="44"
+              :disabled="completion.pending.has(state.details.task.id)"
+              @click="confirmOpen = false"
+            >
+              {{ $t('pages.tasks.completion.cancel') }}
+            </v-btn>
+            <v-btn
+              color="primary"
+              :min-height="44"
+              :loading="completion.pending.has(state.details.task.id)"
+              :disabled="completion.pending.has(state.details.task.id)"
+              @click="confirmComplete"
+            >
+              {{ $t('pages.tasks.completion.confirm') }}
+            </v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
       <TaskTreatmentDialog
         v-if="treatmentOpen"
         :task="state.details.task"

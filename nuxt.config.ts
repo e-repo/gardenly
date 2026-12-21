@@ -52,6 +52,8 @@ export default defineNuxtConfig({
               surface: '#FFFFFF',
               'surface-variant': '#E0F2F1',
               'deep-orange-lighten-3': '#FFAB91',
+              'blue-grey-lighten-3': '#B0BEC5',
+              'blue-grey-lighten-4': '#CFD8DC',
               'teal-lighten-3': '#80CBC4',
               'teal-lighten-5': '#E0F2F1',
               'blue-grey-darken-4': '#263238',
