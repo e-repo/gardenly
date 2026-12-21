@@ -3,7 +3,7 @@ info:
   title: Gardenly API
   version: 0.1.0
   description: |
-    Черновик HTTP/JSON-контракта backend для приложения «Персональный агроном» (Gardenly),
+    Черновик HTTP/JSON-контракта backend для приложения «Садово» (Gardenly),
     собранный по текущим клиентским репозиториям (`GardenRepository` и `GeocodingRepository`)
     и предметной модели (`app/domain/garden.ts`, `app/domain/geocoding.ts`).
 
