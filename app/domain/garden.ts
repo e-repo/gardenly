@@ -234,6 +234,10 @@ export interface PlantsPageRequest {
   pageToken?: string;
 }
 
+export interface PlotPlantsPageRequest extends PlantsPageRequest {
+  query?: string;
+}
+
 export interface GardenRepository {
   getProfile(): Promise<UserProfile>;
   getPlots(): Promise<Plot[]>;
@@ -250,6 +254,10 @@ export interface GardenRepository {
     plotId: string,
     category: CultureCategory,
     page?: PlantsPageRequest,
+  ): Promise<PlantsPage>;
+  getPlotPlants(
+    plotId: string,
+    page?: PlotPlantsPageRequest,
   ): Promise<PlantsPage>;
   getCultures(): Promise<Culture[]>;
   getCurrentWeather(plotId: string): Promise<WeatherForecast | null>;

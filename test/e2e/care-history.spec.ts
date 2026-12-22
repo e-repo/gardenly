@@ -420,3 +420,100 @@ test('supports direct links to plant history and falls back to all works for an 
   await expect(page).toHaveURL(/\/plots\/dacha$/);
   await expect(history).toHaveCount(0);
 });
+
+test('searches plants from 3 characters in history filter and manual care form at 320 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/garden');
+  await expect(page.getByText('Дача', { exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    const repo =
+      document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
+        .$gardenRepository;
+    if (!repo) throw new Error('Missing repository');
+    await repo.createPlant({
+      plotId: 'dacha',
+      cultureId: 'apple',
+      variety: 'Антоновка',
+      customName: 'Яблоня у беседки',
+      plantedYear: 2014,
+      locationNote: 'возле беседки',
+    });
+  });
+
+  await openHistory(page);
+  const history = drawer(page);
+  const filter = history.getByRole('combobox', { name: /Посадка/ });
+
+  await filter.click();
+  await filter.fill('Ан');
+  await expect(
+    page.getByText('Продолжайте вводить — поиск начнётся от 3 символов'),
+  ).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Все работы' })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+
+  await filter.fill('крыльц');
+  await expect(
+    page.getByText('Продолжайте вводить — поиск начнётся от 3 символов'),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('option', { name: 'Роза Фламентанц · клумба у крыльца' }),
+  ).toBeVisible();
+
+  await filter.fill('2026');
+  await expect(
+    page.getByRole('option', { name: 'Томат Бычье сердце · грядка 1' }),
+  ).toBeVisible();
+
+  await filter.fill('беседк');
+  const customOption = page.getByRole('option', {
+    name: 'Яблоня у беседки · возле беседки',
+  });
+  await expect(customOption).toBeVisible();
+  await customOption.click();
+  await expect(filter).toHaveValue('Яблоня у беседки · возле беседки');
+  await expect(
+    history.getByText('По выбранным фильтрам работ нет.'),
+  ).toBeVisible();
+
+  await history.getByRole('button', { name: 'Записать работу' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Записать работу' });
+  await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
+  await page.getByRole('option', { name: 'Полив' }).click();
+
+  const dialogPlant = dialog.getByRole('combobox', { name: /Посадка/ });
+  await dialogPlant.click();
+  await dialogPlant.fill('Флам');
+  const roseOption = page.getByRole('option', {
+    name: 'Роза Фламентанц · клумба у крыльца',
+  });
+  await expect(roseOption).toBeVisible();
+  const optionBounds = await roseOption.boundingBox();
+  if (!optionBounds) throw new Error('Missing rose option');
+  expect(optionBounds.height).toBeGreaterThanOrEqual(44);
+  await roseOption.click();
+  await expect(dialogPlant).toHaveValue('Роза Фламентанц · клумба у крыльца');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+
+  await expect(history.getByRole('listitem').first()).toContainText(
+    'Роза Фламентанц · клумба у крыльца',
+  );
+
+  await filter.click();
+  await filter.fill('Флам');
+  await page
+    .getByRole('option', { name: 'Роза Фламентанц · клумба у крыльца' })
+    .click();
+  await expect(filter).toHaveValue('Роза Фламентанц · клумба у крыльца');
+  await expect(history.getByRole('listitem')).toHaveCount(1);
+  await expect(history.getByRole('listitem')).toContainText(
+    'Роза Фламентанц · клумба у крыльца',
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+});

@@ -1094,3 +1094,202 @@ describe('MockGardenRepository deletePlant', () => {
     await expect(repository.getCareRecords('dacha')).resolves.toEqual(history);
   });
 });
+
+describe('MockGardenRepository getPlotPlants', () => {
+  it('reads all plot categories in stable order and paginates beyond 100 plants', async () => {
+    const repository = createRepository();
+
+    const firstDefault = await repository.getPlotPlants('dacha');
+    expect(firstDefault.plants).toHaveLength(10);
+    expect(firstDefault.nextPageToken).toBeDefined();
+
+    const allDacha = await repository.getPlotPlants('dacha', { pageSize: 100 });
+    expect(allDacha.plants).toHaveLength(35);
+    expect(allDacha.nextPageToken).toBeUndefined();
+    expect(allDacha.plants.every((plant) => plant.plotId === 'dacha')).toBe(
+      true,
+    );
+
+    const cultures = await repository.getCultures();
+    const cultureNames = new Map(cultures.map(({ id, name }) => [id, name]));
+    const categories = new Set(
+      allDacha.plants.map(
+        (plant) =>
+          cultures.find((culture) => culture.id === plant.cultureId)?.category,
+      ),
+    );
+    expect(categories).toEqual(
+      new Set([
+        'fruit-berry',
+        'vegetable-garden',
+        'woody-ornamental',
+        'flower',
+      ]),
+    );
+    const expectedOrder = [...allDacha.plants].sort((first, second) => {
+      const byCulture = (cultureNames.get(first.cultureId) ?? '').localeCompare(
+        cultureNames.get(second.cultureId) ?? '',
+        'ru',
+      );
+      return byCulture !== 0 ? byCulture : first.id.localeCompare(second.id);
+    });
+    expect(allDacha.plants.map((plant) => plant.id)).toEqual(
+      expectedOrder.map((plant) => plant.id),
+    );
+
+    for (let index = 0; index < 70; index += 1) {
+      await repository.createPlant({
+        plotId: 'dacha',
+        cultureId: 'apple',
+        variety: 'Антоновка',
+        plantedYear: 2020,
+      });
+    }
+
+    const clamped = await repository.getPlotPlants('dacha', { pageSize: 150 });
+    expect(clamped.plants).toHaveLength(100);
+    expect(clamped.nextPageToken).toBeDefined();
+
+    const secondPage = await repository.getPlotPlants('dacha', {
+      pageSize: 100,
+      pageToken: clamped.nextPageToken,
+    });
+    expect(secondPage.plants).toHaveLength(5);
+    expect(secondPage.nextPageToken).toBeUndefined();
+    expect(
+      new Set([
+        ...clamped.plants.map((plant) => plant.id),
+        ...secondPage.plants.map((plant) => plant.id),
+      ]).size,
+    ).toBe(105);
+  });
+
+  it('searches case-insensitively with OR across culture, variety, customName, plantedYear and locationNote within the plot', async () => {
+    const repository = createRepository();
+    const namedPlant = await repository.createPlant({
+      plotId: 'dacha',
+      cultureId: 'apple',
+      variety: 'Мельба',
+      customName: 'Любимая яблоня у веранды',
+      plantedYear: 2014,
+      locationNote: 'солнечный склон',
+    });
+    const otherPlotPlant = await repository.createPlant({
+      plotId: 'home',
+      cultureId: 'maple',
+      variety: 'Гиннала',
+      customName: 'Веранда у дома',
+      plantedYear: 2026,
+      locationNote: 'клумба у крыльца',
+    });
+
+    const byCulture = await repository.getPlotPlants('dacha', {
+      query: '  кЛёН  ',
+      pageSize: 100,
+    });
+    expect(byCulture.plants.map((plant) => plant.id)).toEqual([
+      'maple-ginnala',
+    ]);
+
+    const byVariety = await repository.getPlotPlants('dacha', {
+      query: 'анТОн',
+      pageSize: 100,
+    });
+    expect(byVariety.plants.map((plant) => plant.id)).toEqual([
+      'apple-antonovka',
+      'apple-antonovka-2',
+      'apple-antonovka-3',
+      'apple-antonovka-4',
+    ]);
+
+    const byCustomName = await repository.getPlotPlants('dacha', {
+      query: 'ВЕРАНД',
+      pageSize: 100,
+    });
+    expect(byCustomName.plants.map((plant) => plant.id)).toEqual([
+      namedPlant.id,
+    ]);
+
+    const byYear = await repository.getPlotPlants('dacha', {
+      query: '2026',
+      pageSize: 100,
+    });
+    expect(byYear.plants.map((plant) => plant.id)).toEqual([
+      'tomato-byche-serdtse',
+    ]);
+
+    const byLocation = await repository.getPlotPlants('dacha', {
+      query: 'КРЫЛЬЦ',
+      pageSize: 100,
+    });
+    expect(byLocation.plants.map((plant) => plant.id)).toEqual([
+      'rose-flamentants',
+    ]);
+
+    const homeResults = await repository.getPlotPlants('home', {
+      query: 'веранд',
+      pageSize: 100,
+    });
+    expect(homeResults.plants.map((plant) => plant.id)).toEqual([
+      otherPlotPlant.id,
+    ]);
+
+    const orTarget = await repository.createPlant({
+      plotId: 'dacha',
+      cultureId: 'rose',
+      variety: 'Фламентанц',
+      customName: 'Куст 2026 года',
+      plantedYear: 2022,
+    });
+    const combinedOr = await repository.getPlotPlants('dacha', {
+      query: '2026',
+      pageSize: 100,
+    });
+    expect(combinedOr.plants.map((plant) => plant.id)).toEqual([
+      orTarget.id,
+      'tomato-byche-serdtse',
+    ]);
+  });
+
+  it('validates pageSize, returns empty pages on misses and isolates returned snapshots', async () => {
+    const repository = createRepository();
+
+    await expect(
+      repository.getPlotPlants('dacha', { pageSize: -1 }),
+    ).rejects.toThrow();
+    await expect(
+      repository.getPlotPlants('dacha', { pageSize: 1.5 }),
+    ).rejects.toThrow();
+    await expect(
+      repository.getPlotPlants('dacha', { pageSize: Number.NaN }),
+    ).rejects.toThrow();
+
+    const zeroPageSize = await repository.getPlotPlants('dacha', {
+      pageSize: 0,
+    });
+    expect(zeroPageSize.plants).toHaveLength(10);
+
+    await expect(
+      repository.getPlotPlants('dacha', { query: 'несуществующее' }),
+    ).resolves.toEqual({ plants: [] });
+    await expect(
+      repository.getPlotPlants('missing-plot', { pageSize: 100 }),
+    ).resolves.toEqual({ plants: [] });
+
+    const page = await repository.getPlotPlants('dacha', {
+      query: 'Антоновка',
+      pageSize: 100,
+    });
+    page.plants.forEach((plant) => {
+      plant.locationNote = 'изменено';
+    });
+
+    const fresh = await repository.getPlotPlants('dacha', {
+      query: 'Антоновка',
+      pageSize: 100,
+    });
+    expect(
+      fresh.plants.every((plant) => plant.locationNote !== 'изменено'),
+    ).toBe(true);
+  });
+});

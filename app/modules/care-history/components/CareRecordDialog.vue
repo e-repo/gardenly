@@ -4,6 +4,7 @@ import {
   careWorkTypes,
   type CareRecord,
   type CareWorkType,
+  type Plant,
   type Plot,
   type ManualCareInput,
 } from '~/domain/garden';
@@ -13,11 +14,16 @@ import CarePlantSelect from './CarePlantSelect.vue';
 
 const props = defineProps<{
   plot: Plot;
-  plants: Map<string, string>;
+  plants: ReadonlyMap<string, string>;
+  initialPlantIds?: readonly string[];
   record?: CareRecord;
   defaultPlantId?: string | null;
 }>();
-const emit = defineEmits<{ saved: [record: CareRecord]; close: [] }>();
+const emit = defineEmits<{
+  saved: [record: CareRecord];
+  close: [];
+  plantsLoaded: [plants: readonly Plant[]];
+}>();
 const { t } = useI18n();
 const repository = useGardenRepository();
 const notifications = useErrorNotificationsStore();
@@ -118,9 +124,12 @@ async function save() {
           />
           <CarePlantSelect
             v-model="plantId"
+            :plot-id="plot.id"
+            :initial-plant-ids="props.initialPlantIds"
             :plants="props.plants"
             :empty-label="$t('pages.history.noPlant')"
             :original-plant-id="original?.plantId"
+            @plants-loaded="emit('plantsLoaded', $event)"
           />
           <p class="mb-2">{{ $t('pages.tasks.treatment.localDateTime') }}</p>
           <CalendarDateField

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentPublicInstance } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createVuetify } from 'vuetify';
-import { VSelect, VInfiniteScroll } from 'vuetify/components';
+import { VAutocomplete, VInfiniteScroll, VSelect } from 'vuetify/components';
 import { ru as vuetifyRu } from 'vuetify/locale';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
 import type {
@@ -137,7 +137,7 @@ describe('History filters', () => {
       performedDate: '2025-03-01',
     });
     const wrapper = await mountHistory(repo);
-    const filter = wrapper.getComponent(VSelect);
+    const filter = wrapper.getComponent(VAutocomplete);
     const options = [
       {
         value: 'apple-spartak',
@@ -156,31 +156,24 @@ describe('History filters', () => {
     );
     await openForm(wrapper, 'Редактировать');
     const editor = wrapper.getComponent(CareRecordDialog);
-    const plant = editor
-      .findAllComponents(VSelect)
-      .find((field) => field.props('modelValue') === 'apple-spartak-2');
-    expect(plant?.props('items')).toEqual(expect.arrayContaining(options));
+    const plant = editor.getComponent(VAutocomplete);
+    expect(plant.props('modelValue')).toBe('apple-spartak-2');
+    expect(plant.props('items')).toEqual(expect.arrayContaining(options));
   });
 
   it('distinguishes identical plants without a planting year', async () => {
     const repo = new MockGardenRepository();
     const plant = await repo.getPlant('apple-spartak');
     if (!plant) throw new Error('Missing plant');
-    vi.spyOn(repo, 'getPlantsByPlotCategory').mockImplementation(
-      (_, category) =>
-        Promise.resolve({
-          plants:
-            category === 'fruit-berry'
-              ? ['first', 'second'].map((id) => ({
-                  ...plant,
-                  id,
-                  plantedYear: undefined,
-                }))
-              : [],
-        }),
-    );
+    vi.spyOn(repo, 'getPlotPlants').mockResolvedValue({
+      plants: ['first', 'second'].map((id) => ({
+        ...plant,
+        id,
+        plantedYear: undefined,
+      })),
+    });
     const wrapper = await mountHistory(repo);
-    expect(wrapper.getComponent(VSelect).props('items')).toEqual(
+    expect(wrapper.getComponent(VAutocomplete).props('items')).toEqual(
       expect.arrayContaining([
         { value: 'first', title: 'Яблоня Спартак · центр сада · 2 шт. · №1' },
         { value: 'second', title: 'Яблоня Спартак · центр сада · 2 шт. · №2' },
@@ -193,7 +186,7 @@ describe('History filters', () => {
     const repo = new MockGardenRepository();
     const read = vi.spyOn(repo, 'getCareRecordsPage');
     const wrapper = await mountHistory(repo);
-    const select = wrapper.getComponent(VSelect);
+    const select = wrapper.getComponent(VAutocomplete);
     expect(select.props('items')).toContainEqual({
       value: 'apple-antonovka',
       title: 'Яблоня Антоновка · у забора',
@@ -227,7 +220,7 @@ describe('History filters', () => {
     const read = vi.spyOn(repo, 'getCareRecordsPage');
     const previous = await mountHistory(repo);
     previous
-      .getComponent(VSelect)
+      .getComponent(VAutocomplete)
       .vm.$emit('update:modelValue', 'apple-antonovka');
     await applyDay(previous);
     previous.unmount();
@@ -239,7 +232,7 @@ describe('History filters', () => {
         period: undefined,
       }),
     );
-    expect(wrapper.getComponent(VSelect).props('items')).toHaveLength(1);
+    expect(wrapper.getComponent(VAutocomplete).props('items')).toHaveLength(1);
   });
 
   it('opens with a preselected initialPlantId newest first and allows changing or clearing the filter', async () => {
@@ -256,7 +249,7 @@ describe('History filters', () => {
     });
     const read = vi.spyOn(repo, 'getCareRecordsPage');
     const wrapper = await mountHistory(repo, 'dacha', 'apple-antonovka');
-    const select = wrapper.getComponent(VSelect);
+    const select = wrapper.getComponent(VAutocomplete);
     expect(select.props('modelValue')).toBe('apple-antonovka');
     expect(read).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledWith(
@@ -292,24 +285,28 @@ describe('History filters', () => {
     });
 
     const unknownWrapper = await mountHistory(repo, 'dacha', 'unknown-plant');
-    expect(unknownWrapper.getComponent(VSelect).props('modelValue')).toBeNull();
+    expect(
+      unknownWrapper.getComponent(VAutocomplete).props('modelValue'),
+    ).toBeNull();
     expect(unknownWrapper.findAll('[role="listitem"]')).toHaveLength(3);
     unknownWrapper.unmount();
 
     const foreignWrapper = await mountHistory(repo, 'dacha', foreignPlant.id);
-    expect(foreignWrapper.getComponent(VSelect).props('modelValue')).toBeNull();
+    expect(
+      foreignWrapper.getComponent(VAutocomplete).props('modelValue'),
+    ).toBeNull();
     expect(foreignWrapper.findAll('[role="listitem"]')).toHaveLength(3);
   });
 
   it('syncs the filter when initialPlantId changes while open', async () => {
     const repo = new MockGardenRepository();
     const wrapper = await mountHistory(repo, 'dacha', 'apple-antonovka');
-    expect(wrapper.getComponent(VSelect).props('modelValue')).toBe(
+    expect(wrapper.getComponent(VAutocomplete).props('modelValue')).toBe(
       'apple-antonovka',
     );
     await wrapper.setProps({ initialPlantId: 'cherry-molodezhnaya' });
     await flushPromises();
-    expect(wrapper.getComponent(VSelect).props('modelValue')).toBe(
+    expect(wrapper.getComponent(VAutocomplete).props('modelValue')).toBe(
       'cherry-molodezhnaya',
     );
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(1);
@@ -317,7 +314,7 @@ describe('History filters', () => {
 
     await wrapper.setProps({ initialPlantId: 'missing-plant' });
     await flushPromises();
-    expect(wrapper.getComponent(VSelect).props('modelValue')).toBeNull();
+    expect(wrapper.getComponent(VAutocomplete).props('modelValue')).toBeNull();
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(3);
   });
 });
@@ -335,7 +332,7 @@ describe('History pagination', () => {
     const read = vi.spyOn(repo, 'getCareRecordsPage');
     const wrapper = await mountHistory(repo);
     wrapper
-      .getComponent(VSelect)
+      .getComponent(VAutocomplete)
       .vm.$emit('update:modelValue', 'apple-antonovka');
     await flushPromises();
     return { read, wrapper };
@@ -367,7 +364,7 @@ describe('History pagination', () => {
       .getComponent(VInfiniteScroll)
       .vm.$emit('load', { side: 'end', done: vi.fn() });
     wrapper
-      .getComponent(VSelect)
+      .getComponent(VAutocomplete)
       .vm.$emit('update:modelValue', 'cherry-molodezhnaya');
     await flushPromises();
     expect(read.mock.lastCall?.[1]?.pageToken).toBeUndefined();
@@ -385,18 +382,16 @@ describe('History pagination', () => {
     const read = vi
       .spyOn(repo, 'getCareRecordsPage')
       .mockReturnValueOnce(first.promise);
-    vi.spyOn(repo, 'getPlantsByPlotCategory').mockReturnValueOnce(
-      plants.promise,
-    );
+    vi.spyOn(repo, 'getPlotPlants').mockReturnValueOnce(plants.promise);
     const previous = await mountHistory(repo);
     previous.unmount();
     const wrapper = await mountHistory(repo, 'home');
     expect(read.mock.lastCall?.[0]).toBe('home');
     expect(read.mock.lastCall?.[1]?.pageToken).toBeUndefined();
-    plants.resolve(await repo.getPlantsByPlotCategory('dacha', 'fruit-berry'));
+    plants.resolve(await repo.getPlotPlants('dacha', { pageSize: 100 }));
     first.resolve({ records: await repo.getCareRecords('dacha') });
     await flushPromises();
-    expect(wrapper.getComponent(VSelect).props('items')).toHaveLength(1);
+    expect(wrapper.getComponent(VAutocomplete).props('items')).toHaveLength(1);
     expect(wrapper.text()).toContain('Здесь пока нет работ');
   });
 });
@@ -447,15 +442,13 @@ describe('Manual care form', () => {
       .mockRejectedValueOnce(new Error());
     const wrapper = await mountHistory(repo);
     wrapper
-      .getComponent(VSelect)
+      .getComponent(VAutocomplete)
       .vm.$emit('update:modelValue', 'apple-antonovka');
     await applyDay(wrapper);
     const form = await openForm(wrapper);
-    const selects = wrapper
-      .getComponent(CareRecordDialog)
-      .findAllComponents(VSelect);
-    selects[0]?.vm.$emit('update:modelValue', 'watering');
-    selects[1]?.vm.$emit('update:modelValue', null);
+    const dialog = wrapper.getComponent(CareRecordDialog);
+    dialog.getComponent(VSelect).vm.$emit('update:modelValue', 'watering');
+    dialog.getComponent(VAutocomplete).vm.$emit('update:modelValue', null);
     await form.trigger('submit');
     await flushPromises();
     expect(useErrorNotificationsStore().currentNotification?.messageKey).toBe(
@@ -546,7 +539,7 @@ describe('Manual care form', () => {
     });
     const wrapper = await mountHistory(repo);
     wrapper
-      .getComponent(VSelect)
+      .getComponent(VAutocomplete)
       .vm.$emit('update:modelValue', 'apple-antonovka');
     await applyDay(wrapper);
     const form = await openForm(wrapper, 'Редактировать');
@@ -555,7 +548,7 @@ describe('Manual care form', () => {
       .vm.$emit('update:modelValue', '2026-04-19');
     await form.trigger('submit');
     await flushPromises();
-    expect(wrapper.getComponent(VSelect).props('modelValue')).toBe(
+    expect(wrapper.getComponent(VAutocomplete).props('modelValue')).toBe(
       'apple-antonovka',
     );
     expect(wrapper.find('button[aria-label="Очистить период"]').exists()).toBe(
@@ -571,11 +564,11 @@ describe('Manual care form', () => {
     const wrapper = await mountHistory(repo, 'dacha', 'apple-antonovka');
 
     const form = await openForm(wrapper);
-    const dialogSelects = wrapper
-      .getComponent(CareRecordDialog)
-      .findAllComponents(VSelect);
-    expect(dialogSelects[1]?.props('modelValue')).toBe('apple-antonovka');
-    dialogSelects[0]?.vm.$emit('update:modelValue', 'watering');
+    const firstDialog = wrapper.getComponent(CareRecordDialog);
+    expect(firstDialog.getComponent(VAutocomplete).props('modelValue')).toBe(
+      'apple-antonovka',
+    );
+    firstDialog.getComponent(VSelect).vm.$emit('update:modelValue', 'watering');
     await form.trigger('submit');
     await flushPromises();
     expect(create).toHaveBeenLastCalledWith('dacha', {
@@ -583,18 +576,22 @@ describe('Manual care form', () => {
       performedDate: '2026-04-25',
       plantId: 'apple-antonovka',
     });
-    expect(wrapper.getComponent(VSelect).props('modelValue')).toBe(
+    expect(wrapper.getComponent(VAutocomplete).props('modelValue')).toBe(
       'apple-antonovka',
     );
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(2);
 
     const changedForm = await openForm(wrapper);
-    const changedSelects = wrapper
-      .getComponent(CareRecordDialog)
-      .findAllComponents(VSelect);
-    expect(changedSelects[1]?.props('modelValue')).toBe('apple-antonovka');
-    changedSelects[0]?.vm.$emit('update:modelValue', 'pruning');
-    changedSelects[1]?.vm.$emit('update:modelValue', 'cherry-molodezhnaya');
+    const changedDialog = wrapper.getComponent(CareRecordDialog);
+    expect(changedDialog.getComponent(VAutocomplete).props('modelValue')).toBe(
+      'apple-antonovka',
+    );
+    changedDialog
+      .getComponent(VSelect)
+      .vm.$emit('update:modelValue', 'pruning');
+    changedDialog
+      .getComponent(VAutocomplete)
+      .vm.$emit('update:modelValue', 'cherry-molodezhnaya');
     await changedForm.trigger('submit');
     await flushPromises();
     expect(create).toHaveBeenLastCalledWith('dacha', {
@@ -602,13 +599,15 @@ describe('Manual care form', () => {
       performedDate: '2026-04-25',
       plantId: 'cherry-molodezhnaya',
     });
-    expect(wrapper.getComponent(VSelect).props('modelValue')).toBeNull();
+    expect(wrapper.getComponent(VAutocomplete).props('modelValue')).toBeNull();
 
     const emptyFilterForm = await openForm(wrapper);
-    const emptySelects = wrapper
-      .getComponent(CareRecordDialog)
-      .findAllComponents(VSelect);
-    expect(emptySelects[1]?.props('modelValue')).toBeNull();
+    expect(
+      wrapper
+        .getComponent(CareRecordDialog)
+        .getComponent(VAutocomplete)
+        .props('modelValue'),
+    ).toBeNull();
     await emptyFilterForm
       .findAll('button')
       .find((button) => button.text() === 'Отмена')
@@ -641,7 +640,294 @@ describe('Manual care form', () => {
     });
     await flushPromises();
     expect(
-      editorWrapper.findAllComponents(VSelect)[1]?.props('modelValue'),
+      editorWrapper.getComponent(VAutocomplete).props('modelValue'),
     ).toBeNull();
+  });
+});
+
+describe('Care plant search', () => {
+  async function typeInAutocomplete(
+    autocomplete: ReturnType<HistoryWrapper['getComponent']>,
+    value: string,
+    advanceMs = 0,
+  ) {
+    const input = autocomplete.get('input');
+    await input.trigger('focus');
+    await input.setValue(value);
+    if (advanceMs > 0) {
+      await vi.advanceTimersByTimeAsync(advanceMs);
+    }
+    await flushPromises();
+  }
+
+  it('loads only the first page of up to 100 plants once without scanning categories', async () => {
+    const repo = new MockGardenRepository();
+    const getPlotPlants = vi.spyOn(repo, 'getPlotPlants');
+    const getSummaries = vi.spyOn(repo, 'getPlantCategorySummaries');
+    const getByCategory = vi.spyOn(repo, 'getPlantsByPlotCategory');
+
+    await mountHistory(repo);
+
+    expect(getPlotPlants).toHaveBeenCalledTimes(1);
+    expect(getPlotPlants).toHaveBeenCalledWith('dacha', { pageSize: 100 });
+    expect(getSummaries).not.toHaveBeenCalled();
+    expect(getByCategory).not.toHaveBeenCalled();
+  });
+
+  it('shows the min-characters hint only for 1-2 chars without searching, and hides it on empty or 3+ chars', async () => {
+    vi.useFakeTimers();
+    const repo = new MockGardenRepository();
+    const getPlotPlants = vi.spyOn(repo, 'getPlotPlants');
+    const wrapper = await mountHistory(repo);
+    const autocomplete = wrapper.getComponent(VAutocomplete);
+    const initialCount = (autocomplete.props('items') as unknown[]).length;
+
+    await autocomplete.get('input').trigger('focus');
+    await autocomplete.get('input').trigger('keydown', { key: 'ArrowDown' });
+    await flushPromises();
+    expect(document.body.textContent).not.toContain(
+      'Продолжайте вводить — поиск начнётся от 3 символов',
+    );
+
+    await typeInAutocomplete(autocomplete, ' А ', 400);
+    expect(getPlotPlants).toHaveBeenCalledTimes(1);
+    expect((autocomplete.props('items') as unknown[]).length).toBe(
+      initialCount,
+    );
+    expect(document.body.textContent).toContain(
+      'Продолжайте вводить — поиск начнётся от 3 символов',
+    );
+
+    await typeInAutocomplete(autocomplete, 'Ан', 400);
+    expect(getPlotPlants).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain(
+      'Продолжайте вводить — поиск начнётся от 3 символов',
+    );
+
+    await typeInAutocomplete(autocomplete, 'Ант');
+    expect(document.body.textContent).not.toContain(
+      'Продолжайте вводить — поиск начнётся от 3 символов',
+    );
+    expect(getPlotPlants).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(350);
+    await flushPromises();
+    expect(getPlotPlants).toHaveBeenCalledTimes(2);
+    expect(getPlotPlants).toHaveBeenLastCalledWith('dacha', {
+      query: 'Ант',
+      pageSize: 100,
+    });
+
+    await typeInAutocomplete(autocomplete, '', 400);
+    expect(getPlotPlants).toHaveBeenCalledTimes(2);
+    expect((autocomplete.props('items') as unknown[]).length).toBe(
+      initialCount,
+    );
+    expect(document.body.textContent).not.toContain(
+      'Продолжайте вводить — поиск начнётся от 3 символов',
+    );
+  });
+
+  it('debounces search across fields within the current plot and restores first page when shortened', async () => {
+    vi.useFakeTimers();
+    const repo = new MockGardenRepository();
+    await repo.createPlant({
+      plotId: 'home',
+      cultureId: 'rose',
+      variety: 'Фламентанц',
+      customName: 'Крыльцо у дома',
+      plantedYear: 2026,
+      locationNote: 'клумба у крыльца',
+    });
+    const getPlotPlants = vi.spyOn(repo, 'getPlotPlants');
+    const wrapper = await mountHistory(repo);
+    const autocomplete = wrapper.getComponent(VAutocomplete);
+    const initialCount = (autocomplete.props('items') as unknown[]).length;
+
+    await typeInAutocomplete(autocomplete, 'крыльц', 349);
+    expect(getPlotPlants).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(getPlotPlants).toHaveBeenCalledTimes(2);
+    expect(getPlotPlants).toHaveBeenLastCalledWith('dacha', {
+      query: 'крыльц',
+      pageSize: 100,
+    });
+    expect(autocomplete.props('items')).toEqual([
+      {
+        value: 'rose-flamentants',
+        title: 'Роза Фламентанц · клумба у крыльца',
+      },
+    ]);
+
+    await typeInAutocomplete(autocomplete, '2026', 350);
+    expect(autocomplete.props('items')).toEqual([
+      {
+        value: 'tomato-byche-serdtse',
+        title: 'Томат Бычье сердце · грядка 1',
+      },
+    ]);
+
+    await typeInAutocomplete(autocomplete, 'несуществующее', 350);
+    expect(autocomplete.props('items')).toEqual([]);
+    expect(autocomplete.props('noDataText')).toBe('Посадки не найдены');
+
+    await typeInAutocomplete(autocomplete, '20', 350);
+    expect((autocomplete.props('items') as unknown[]).length).toBe(
+      initialCount,
+    );
+    expect(document.body.textContent).toContain(
+      'Продолжайте вводить — поиск начнётся от 3 символов',
+    );
+  });
+
+  it('finds and selects a plant beyond the first 100 in both filter and manual care form and resolves timeline labels', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-05-25T10:00:00Z'));
+    const repo = new MockGardenRepository();
+    for (let index = 0; index < 100; index += 1) {
+      await repo.createPlant({
+        plotId: 'dacha',
+        cultureId: 'cherry',
+        variety: 'Молодёжная',
+        plantedYear: 2020,
+      });
+    }
+    const distantPlant = await repo.createPlant({
+      plotId: 'dacha',
+      cultureId: 'apple',
+      variety: 'Антоновка',
+      customName: 'Дальняя яблоня',
+      plantedYear: 2016,
+      locationNote: 'дальний угол',
+    });
+    await repo.createCareRecord('dacha', {
+      type: 'pruning',
+      plantId: distantPlant.id,
+      performedDate: '2026-05-24',
+    });
+
+    const getPlotPlants = vi.spyOn(repo, 'getPlotPlants');
+    const createCareRecord = vi.spyOn(repo, 'createCareRecord');
+    const wrapper = await mountHistory(repo);
+    const filter = wrapper.getComponent(VAutocomplete);
+    const initialItems = filter.props('items') as { value: string | null }[];
+    expect(initialItems).toHaveLength(101);
+    expect(initialItems.some((item) => item.value === distantPlant.id)).toBe(
+      false,
+    );
+    expect(wrapper.get('[role="listitem"]').text()).toContain(
+      'Дальняя яблоня · дальний угол',
+    );
+
+    await typeInAutocomplete(filter, 'Дальн', 350);
+    expect(filter.props('items')).toEqual([
+      { value: distantPlant.id, title: 'Дальняя яблоня · дальний угол' },
+    ]);
+    const callsAfterSearch = getPlotPlants.mock.calls.length;
+    filter.vm.$emit('update:modelValue', distantPlant.id);
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+    expect(getPlotPlants).toHaveBeenCalledTimes(callsAfterSearch);
+    expect(filter.props('modelValue')).toBe(distantPlant.id);
+    expect((filter.get('input').element as HTMLInputElement).value).toBe(
+      'Дальняя яблоня · дальний угол',
+    );
+    expect(wrapper.findAll('[role="listitem"]')).toHaveLength(1);
+
+    filter.vm.$emit('update:modelValue', null);
+    await flushPromises();
+
+    const form = await openForm(wrapper);
+    const dialog = wrapper.getComponent(CareRecordDialog);
+    const dialogPlant = dialog.getComponent(VAutocomplete);
+    expect(
+      (dialogPlant.props('items') as { value: string | null }[]).some(
+        (item) => item.value === distantPlant.id,
+      ),
+    ).toBe(false);
+    await typeInAutocomplete(dialogPlant, 'дальний угол', 350);
+    expect(dialogPlant.props('items')).toEqual([
+      { value: distantPlant.id, title: 'Дальняя яблоня · дальний угол' },
+    ]);
+    dialogPlant.vm.$emit('update:modelValue', distantPlant.id);
+    dialog.getComponent(VSelect).vm.$emit('update:modelValue', 'watering');
+    await flushPromises();
+    expect((dialogPlant.get('input').element as HTMLInputElement).value).toBe(
+      'Дальняя яблоня · дальний угол',
+    );
+    await form.trigger('submit');
+    await flushPromises();
+    expect(createCareRecord).toHaveBeenLastCalledWith('dacha', {
+      type: 'watering',
+      performedDate: '2026-05-25',
+      plantId: distantPlant.id,
+    });
+    expect(wrapper.get('[role="listitem"]').text()).toContain(
+      'Дальняя яблоня · дальний угол',
+    );
+
+    wrapper.unmount();
+    const directWrapper = await mountHistory(repo, 'dacha', distantPlant.id);
+    const directFilter = directWrapper.getComponent(VAutocomplete);
+    expect(directFilter.props('modelValue')).toBe(distantPlant.id);
+    expect((directFilter.get('input').element as HTMLInputElement).value).toBe(
+      'Дальняя яблоня · дальний угол',
+    );
+    expect(directWrapper.findAll('[role="listitem"]')).toHaveLength(2);
+  });
+
+  it('ignores stale search responses when a newer query resolves first', async () => {
+    vi.useFakeTimers();
+    const repo = new MockGardenRepository();
+    const wrapper = await mountHistory(repo);
+    const first = Promise.withResolvers<PlantsPage>();
+    const second = Promise.withResolvers<PlantsPage>();
+    const apple = await repo.getPlant('apple-antonovka');
+    const cherry = await repo.getPlant('cherry-molodezhnaya');
+    if (!apple || !cherry) throw new Error('Missing mock plants');
+    vi.spyOn(repo, 'getPlotPlants')
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    const autocomplete = wrapper.getComponent(VAutocomplete);
+    await typeInAutocomplete(autocomplete, 'Ант', 350);
+    await typeInAutocomplete(autocomplete, 'Мол', 350);
+
+    second.resolve({ plants: [cherry] });
+    await flushPromises();
+    expect(autocomplete.props('items')).toEqual([
+      { value: cherry.id, title: 'Вишня Молодёжная · у калитки' },
+    ]);
+
+    first.resolve({ plants: [apple] });
+    await flushPromises();
+    expect(autocomplete.props('items')).toEqual([
+      { value: cherry.id, title: 'Вишня Молодёжная · у калитки' },
+    ]);
+  });
+
+  it('shows a shared error notification on search failure without resetting the selected plant', async () => {
+    vi.useFakeTimers();
+    const repo = new MockGardenRepository();
+    const wrapper = await mountHistory(repo, 'dacha', 'apple-antonovka');
+    const autocomplete = wrapper.getComponent(VAutocomplete);
+    vi.spyOn(repo, 'getPlotPlants').mockRejectedValueOnce(
+      new Error('Backend failure'),
+    );
+
+    await typeInAutocomplete(autocomplete, 'Шок', 350);
+
+    const notification = useErrorNotificationsStore().currentNotification;
+    expect(notification?.messageKey).toBe('notifications.errors.searchPlants');
+    expect(JSON.stringify(notification)).not.toContain('Backend failure');
+    expect(autocomplete.props('modelValue')).toBe('apple-antonovka');
+
+    await autocomplete.get('input').trigger('blur');
+    await flushPromises();
+    expect(autocomplete.props('modelValue')).toBe('apple-antonovka');
+    expect((autocomplete.get('input').element as HTMLInputElement).value).toBe(
+      'Яблоня Антоновка · у забора',
+    );
   });
 });

@@ -25,6 +25,7 @@ import type {
   PlantCategorySummary,
   PlantsPage,
   PlantsPageRequest,
+  PlotPlantsPageRequest,
   Plot,
   Task,
   TaskCompletion,
@@ -80,12 +81,37 @@ const cultureNameById = new Map(
 const DEFAULT_PLANTS_PAGE_SIZE = 10;
 const MAX_PAGE_SIZE = 100;
 
-function normalizePageSize(requestedSize = 0): number | undefined {
+function normalizePageSize(
+  requestedSize = 0,
+  defaultSize = MAX_PAGE_SIZE,
+): number | undefined {
   if (!Number.isInteger(requestedSize) || requestedSize < 0) {
     return undefined;
   }
 
-  return Math.min(requestedSize || MAX_PAGE_SIZE, MAX_PAGE_SIZE);
+  return Math.min(requestedSize || defaultSize, MAX_PAGE_SIZE);
+}
+
+function comparePlants(first: Plant, second: Plant): number {
+  const byCulture = (cultureNameById.get(first.cultureId) ?? '').localeCompare(
+    cultureNameById.get(second.cultureId) ?? '',
+    'ru',
+  );
+
+  return byCulture !== 0 ? byCulture : first.id.localeCompare(second.id);
+}
+
+function matchesPlantQuery(plant: Plant, normalizedQuery: string): boolean {
+  const fields = [
+    cultureNameById.get(plant.cultureId),
+    plant.variety,
+    plant.customName,
+    plant.plantedYear !== undefined ? String(plant.plantedYear) : undefined,
+    plant.locationNote,
+  ];
+  return fields.some((field) =>
+    field?.toLocaleLowerCase('ru').includes(normalizedQuery),
+  );
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -479,13 +505,42 @@ export class MockGardenRepository implements GardenRepository {
           cultures.find((culture) => culture.id === plant.cultureId)
             ?.category === category,
       )
-      .sort((first, second) => {
-        const byCulture = (
-          cultureNameById.get(first.cultureId) ?? ''
-        ).localeCompare(cultureNameById.get(second.cultureId) ?? '', 'ru');
+      .sort(comparePlants);
 
-        return byCulture !== 0 ? byCulture : first.id.localeCompare(second.id);
-      });
+    const pagePlants = sorted.slice(offset, offset + pageSize);
+    const nextOffset = offset + pageSize;
+    const result: PlantsPage = { plants: structuredClone(pagePlants) };
+    if (nextOffset < sorted.length) {
+      result.nextPageToken = String(nextOffset);
+    }
+
+    return Promise.resolve(result);
+  }
+
+  getPlotPlants(
+    plotId: string,
+    page: PlotPlantsPageRequest = {},
+  ): Promise<PlantsPage> {
+    const pageSize = normalizePageSize(page.pageSize, DEFAULT_PLANTS_PAGE_SIZE);
+    if (!pageSize) {
+      return Promise.reject(new Error('Некорректный размер страницы посадок'));
+    }
+    const offset = page.pageToken ? Number.parseInt(page.pageToken, 10) : 0;
+    if (
+      page.pageToken !== undefined &&
+      (!/^\d+$/.test(page.pageToken) || Number.isNaN(offset))
+    ) {
+      return Promise.reject(new Error('Некорректный токен страницы посадок'));
+    }
+
+    const normalizedQuery = page.query?.trim().toLocaleLowerCase('ru');
+    const sorted = this.plants
+      .filter((plant) => plant.plotId === plotId)
+      .filter(
+        (plant) =>
+          !normalizedQuery || matchesPlantQuery(plant, normalizedQuery),
+      )
+      .sort(comparePlants);
 
     const pagePlants = sorted.slice(offset, offset + pageSize);
     const nextOffset = offset + pageSize;

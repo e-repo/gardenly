@@ -356,21 +356,42 @@ paths:
       description: |
         Стандартный `List` (AIP-132, AIP-158, AIP-160) посадок участка в стабильном порядке:
         по названию культуры (`ru`), затем по идентификатору посадки.
+        При отсутствии `filter` возвращает посадки указанного участка по всем категориям.
 
-        Поддерживаемый `filter` (AIP-160, обход связанного ресурса):
-        - `culture.category = "fruit-berry"` (значения `CultureCategory`).
+        Поддерживаемые выражения `filter` (AIP-160):
+        - `culture.category = "fruit-berry"` — фильтрация по категории культуры
+          (обход связанного ресурса, допустимые значения `CultureCategory`);
+        - `"<query>"` (AIP-160 bare literal) — регистронезависимый поиск вхождения подстроки
+          с объединением через `OR` по полям `culture.name`, `variety`, `customName`,
+          `plantedYear` (в строковом представлении) и `locationNote` строго в пределах
+          указанного участка;
+        - комбинирование условий через `AND`, например
+          `culture.category = "fruit-berry" AND "Антоновка"`.
 
-        Соответствует `GardenRepository.getPlantsByPlotCategory(plotId, category, page)`.
+        Соответствует `GardenRepository.getPlantsByPlotCategory(plotId, category, page)` и
+        `GardenRepository.getPlotPlants(plotId, page)`.
       parameters:
         - name: filter
           in: query
           required: false
           description: |
-            Выражение фильтрации AIP-160. Для чтения секции аккордеона передаётся
-            `culture.category = "<CultureCategory>"`.
+            Выражение фильтрации AIP-160. Поддерживает фильтрацию по категории
+            (`culture.category = "<CultureCategory>"`), свободный текстовый поиск через
+            AIP-160 bare literal (`"<query>"`) по полям `culture.name`, `variety`,
+            `customName`, `plantedYear` и `locationNote`, а также их объединение через `AND`.
+            Если параметр не передан, возвращаются все посадки участка по всем категориям.
           schema:
             type: string
-          example: culture.category = "fruit-berry"
+          examples:
+            byCategory:
+              summary: Фильтр по категории культуры
+              value: culture.category = "fruit-berry"
+            byText:
+              summary: Регистронезависимый текстовый поиск (AIP-160 bare literal)
+              value: '"Антоновка"'
+            combined:
+              summary: Комбинация категории и текстового поиска
+              value: culture.category = "fruit-berry" AND "Антоновка"
         - name: pageSize
           in: query
           required: false
