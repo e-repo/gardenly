@@ -930,4 +930,30 @@ describe('Care plant search', () => {
       'Яблоня Антоновка · у забора',
     );
   });
+
+  it('clears the selected value and input text in one click via the clear action and restores the default label on blur', async () => {
+    const repo = new MockGardenRepository();
+    const wrapper = await mountHistory(repo, 'dacha', 'apple-antonovka');
+    const autocomplete = wrapper.getComponent(VAutocomplete);
+    const input = autocomplete.get('input');
+
+    expect(autocomplete.props('clearable')).toBe(true);
+    expect((input.element as HTMLInputElement).value).toBe(
+      'Яблоня Антоновка · у забора',
+    );
+
+    const clear = autocomplete.get('[aria-label="Очистить Посадка"]');
+    await clear.trigger('click');
+    await flushPromises();
+
+    expect(autocomplete.props('modelValue')).toBeNull();
+    expect((input.element as HTMLInputElement).value).toBe('');
+    expect(autocomplete.props('clearable')).toBe(false);
+    expect(wrapper.findAll('[role="listitem"]')).toHaveLength(3);
+
+    await input.trigger('blur');
+    await flushPromises();
+    expect((input.element as HTMLInputElement).value).toBe('Все посадки');
+    expect(autocomplete.props('clearable')).toBe(true);
+  });
 });

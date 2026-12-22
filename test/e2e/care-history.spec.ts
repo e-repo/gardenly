@@ -413,7 +413,7 @@ test('supports direct links to plant history and falls back to all works for an 
   await page.goto('/plots/dacha/history?plantId=unknown-plant');
   await expect(history).toBeInViewport({ ratio: 1 });
   await expect(history.getByRole('combobox', { name: /Посадка/ })).toHaveValue(
-    'Все работы',
+    'Все посадки',
   );
   await expect(rows).toHaveCount(3);
   await history.getByRole('button', { name: 'Закрыть историю ухода' }).tap();
@@ -446,12 +446,16 @@ test('searches plants from 3 characters in history filter and manual care form a
   const history = drawer(page);
   const filter = history.getByRole('combobox', { name: /Посадка/ });
 
-  await filter.click();
+  await expect(filter).toHaveValue('Все посадки');
+  await history.getByRole('button', { name: 'Очистить Посадка' }).click();
+  await expect(filter).toHaveValue('');
+  await expect(page.getByRole('option', { name: 'Все посадки' })).toBeVisible();
+
   await filter.fill('Ан');
   await expect(
     page.getByText('Продолжайте вводить — поиск начнётся от 3 символов'),
   ).toBeVisible();
-  await expect(page.getByRole('option', { name: 'Все работы' })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Все посадки' })).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);
@@ -513,6 +517,9 @@ test('searches plants from 3 characters in history filter and manual care form a
   await expect(history.getByRole('listitem')).toContainText(
     'Роза Фламентанц · клумба у крыльца',
   );
+  await history.getByRole('button', { name: 'Очистить Посадка' }).click();
+  await expect(filter).toHaveValue('');
+  await expect(history.getByRole('listitem')).toHaveCount(4);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);

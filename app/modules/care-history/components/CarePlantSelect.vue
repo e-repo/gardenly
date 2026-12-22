@@ -122,24 +122,25 @@ function resetTypingToSelected(): void {
   synchronizeSearch(selectedTitle.value);
 }
 
-function handleSearchUpdate(value: string): void {
+function handleSearchUpdate(value: string | null): void {
   if (isSynchronizingSearch) {
-    searchText.value = value;
     return;
   }
 
+  const nextValue = value ?? '';
+
   const focused = Boolean(autocompleteRef.value?.isFocused);
-  if (!focused && value === '') {
+  if (!focused && nextValue === '') {
     resetTypingToSelected();
     return;
   }
 
-  if (!isTyping.value && value === selectedTitle.value) {
-    searchText.value = value;
+  if (!isTyping.value && nextValue === selectedTitle.value) {
+    searchText.value = nextValue;
     return;
   }
 
-  if (value === '') {
+  if (nextValue === '') {
     ignoreNextEmptyClear = true;
     queueMicrotask(() => {
       ignoreNextEmptyClear = false;
@@ -147,8 +148,16 @@ function handleSearchUpdate(value: string): void {
   }
 
   isTyping.value = true;
-  searchText.value = value;
-  searchQuery.value = value;
+  searchText.value = nextValue;
+  searchQuery.value = nextValue;
+}
+
+function handleClear(): void {
+  ignoreNextEmptyClear = false;
+  plantId.value = null;
+  isTyping.value = true;
+  searchText.value = '';
+  searchQuery.value = '';
 }
 
 function handleModelUpdate(value: string | null): void {
@@ -160,6 +169,16 @@ function handleModelUpdate(value: string | null): void {
   plantId.value = value;
   resetTypingToSelected();
 }
+
+watch(
+  () => autocompleteRef.value?.isFocused,
+  (focused) => {
+    if (focused === false) {
+      resetTypingToSelected();
+    }
+  },
+  { flush: 'post' },
+);
 
 watch(selectedTitle, (title) => {
   if (!isTyping.value && searchText.value !== title) {
@@ -184,6 +203,8 @@ watch(
     item-title="title"
     item-value="value"
     no-filter
+    :clearable="Boolean(searchText)"
+    open-on-clear
     :loading="isLoading"
     :no-data-text="noDataText"
     :label="$t('pages.history.plant')"
@@ -192,6 +213,7 @@ watch(
       contentClass: 'care-plant-menu',
       maxWidth: 'calc(100vw - 32px)',
     }"
+    @click:clear="handleClear"
     @update:search="handleSearchUpdate"
     @update:model-value="handleModelUpdate"
   >
