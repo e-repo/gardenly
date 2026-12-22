@@ -4,7 +4,7 @@ test('opens the garden and shows the main navigation', async ({ page }) => {
   await page.goto('/garden');
 
   await expect(
-    page.getByRole('heading', { name: 'Мой сад', exact: true }),
+    page.getByRole('heading', { name: 'Садово', exact: true }),
   ).toBeVisible();
 
   for (const name of ['Мой сад', 'Задачи', 'Помощь']) {

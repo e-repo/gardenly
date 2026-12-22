@@ -27,7 +27,7 @@
   },
   "pages": {
     "garden": {
-      "title": "Мой сад",
+      "title": "Садово",
       "greeting": "Привет, {name}!",
       "settingsLabel": "Открыть настройки",
       "addPlot": "Добавить участок",
