@@ -1158,7 +1158,8 @@ describe('Monthly tasks', () => {
     expect(details.text()).toContain(
       'Не раньше 4 мая, 10:45 (по времени участка)',
     );
-    expect(details.text()).toMatch(/Ближайшее подходящее окно:.*5 мая/);
+    expect(details.text()).toContain('Ближайшее подходящее окно: 5–7 мая');
+    expect(details.text()).not.toContain('00:00');
     expect(details.text()).toContain('Перед работой проверьте инструкцию');
     expect(details.find('button').text()).toBe('Отметить выполненной');
 
@@ -1178,7 +1179,8 @@ describe('Monthly tasks', () => {
     expect(
       updatedDetails.get('.task-details__interval .font-weight-medium').text(),
     ).toBe('Не раньше 7 мая');
-    expect(updatedDetails.text()).toMatch(/Ближайшее подходящее окно:.*7 мая/);
+    expect(updatedDetails.text()).toContain('Ближайшее подходящее окно: 7 мая');
+    expect(updatedDetails.text()).not.toContain('00:00');
   });
 
   it('places repeat treatment in weather-open when allowed and shows insufficient data when history cannot be verified', async () => {
@@ -1222,5 +1224,57 @@ describe('Monthly tasks', () => {
       'Перед работой проверьте инструкцию',
     );
     expect(brokenDetails.find('button').text()).toBe('Отметить выполненной');
+  });
+
+  it('formats next weather windows without midnight timestamps and preserves real hours', async () => {
+    const repository = new MockGardenRepository(now);
+    const originalGetTask = repository.getTask.bind(repository);
+    const baseTask = await originalGetTask('system-treat-apples');
+    if (!baseTask) throw new Error('Expected system-treat-apples task');
+
+    const cases = [
+      {
+        start: '2026-05-06T07:45:00Z',
+        end: '2026-05-07T21:00:00Z',
+        expected:
+          'Ближайшее подходящее окно: 6 мая, 10:45 – 7 мая по времени участка',
+      },
+      {
+        start: '2026-05-07T07:45:00Z',
+        end: '2026-05-07T21:00:00Z',
+        expected:
+          'Ближайшее подходящее окно: 7 мая, с 10:45 по времени участка',
+      },
+      {
+        start: '2026-05-06T09:00:00Z',
+        end: '2026-05-06T12:00:00Z',
+        expected:
+          'Ближайшее подходящее окно: 6 мая, 12:00–15:00 по времени участка',
+      },
+    ];
+
+    for (const testCase of cases) {
+      vi.spyOn(repository, 'getTask').mockResolvedValueOnce({
+        ...baseTask,
+        weatherWindow: undefined,
+        careInterval: {
+          status: 'waiting',
+          reason: 'intervalActive',
+          earliestAllowedAt: testCase.start,
+          nextWeatherWindow: {
+            start: testCase.start,
+            end: testCase.end,
+            reason: 'repeatTreatment',
+          },
+        },
+      });
+      const wrapper = await mountTasks(repository, 'dacha');
+      await wrapper.vm.$router.push('/tasks/system-treat-apples');
+      await flushPromises();
+      const details = wrapper.getComponent(TaskDetails);
+      expect(details.text()).toContain(testCase.expected);
+      expect(details.text()).not.toContain('00:00');
+      wrapper.unmount();
+    }
   });
 });

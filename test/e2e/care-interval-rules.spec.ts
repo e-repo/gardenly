@@ -71,7 +71,7 @@ test('updates interval waiting time and truncated window after a newer manual tr
     }),
   ).toBeVisible();
   await expect(
-    page.getByText(/Ближайшее подходящее окно:.*5 мая/),
+    page.getByText('Ближайшее подходящее окно: 5–7 мая', { exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -87,7 +87,7 @@ test('updates interval waiting time and truncated window after a newer manual tr
     page.getByText('Не раньше 7 мая', { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText(/Ближайшее подходящее окно:.*7 мая/),
+    page.getByText('Ближайшее подходящее окно: 7 мая', { exact: true }),
   ).toBeVisible();
 
   await page.getByRole('button', { name: 'Отметить выполненной' }).click();

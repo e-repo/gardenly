@@ -33,6 +33,14 @@ const taskContext = computed(() => {
     : plot.name;
 });
 
+function plotDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale.value, {
+    timeZone,
+    day: 'numeric',
+    month: 'long',
+  });
+}
+
 function plotDateTimeFormatter(timeZone: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat(locale.value, {
     timeZone,
@@ -43,25 +51,64 @@ function plotDateTimeFormatter(timeZone: string): Intl.DateTimeFormat {
   });
 }
 
+function formatWindowRange(
+  startIso: string,
+  endIso: string,
+  timeZone: string,
+): { range: string; hasTime: boolean } {
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  const startFields = localTreatmentFields(start, timeZone);
+  const endFields = localTreatmentFields(end, timeZone);
+  const endIsMidnight =
+    endFields.time === '00:00' && end.getTime() > start.getTime();
+  if (startFields.time === '00:00' && endIsMidnight) {
+    return {
+      range: plotDateFormatter(timeZone).formatRange(
+        start,
+        new Date(end.getTime() - 1),
+      ),
+      hasTime: false,
+    };
+  }
+  if (endIsMidnight) {
+    const inclusiveEnd = new Date(end.getTime() - 1);
+    const dateFormatter = plotDateFormatter(timeZone);
+    const startDate = dateFormatter.format(start);
+    const inclusiveEndFields = localTreatmentFields(inclusiveEnd, timeZone);
+    const range =
+      startFields.date === inclusiveEndFields.date
+        ? t('pages.tasks.window.fromTimeOnDate', {
+            date: startDate,
+            time: startFields.time,
+          })
+        : t('pages.tasks.window.fromDateTimeToDate', {
+            startDate,
+            startTime: startFields.time,
+            endDate: dateFormatter.format(inclusiveEnd),
+          });
+    return { range, hasTime: true };
+  }
+  return {
+    range: plotDateTimeFormatter(timeZone).formatRange(start, end),
+    hasTime: true,
+  };
+}
+
 const recommendation = computed(() => {
   if (state.value.status !== 'ready') return;
   const { details, plot } = state.value;
   const window = details.weatherWindow;
   if (!window || completion.status(details.task) !== 'open') return;
-  const formatter = plotDateTimeFormatter(plot.location.timezone);
   return {
-    range: formatter.formatRange(new Date(window.start), new Date(window.end)),
+    ...formatWindowRange(window.start, window.end, plot.location.timezone),
     reason: window.reason,
   };
 });
 
 function formatEarliestAllowed(iso: string, timeZone: string): string {
   const instant = new Date(iso);
-  const date = new Intl.DateTimeFormat(locale.value, {
-    timeZone,
-    day: 'numeric',
-    month: 'long',
-  }).format(instant);
+  const date = plotDateFormatter(timeZone).format(instant);
   const { time } = localTreatmentFields(instant, timeZone);
   return time === '00:00'
     ? t('pages.tasks.interval.earliestAllowedDate', { date })
@@ -79,14 +126,14 @@ const intervalNotice = computed(() => {
   ) {
     return;
   }
-  const formatter = plotDateTimeFormatter(plot.location.timezone);
   const earliestAllowed = interval.earliestAllowedAt
     ? formatEarliestAllowed(interval.earliestAllowedAt, plot.location.timezone)
     : undefined;
   const nextWindow = interval.nextWeatherWindow
-    ? formatter.formatRange(
-        new Date(interval.nextWeatherWindow.start),
-        new Date(interval.nextWeatherWindow.end),
+    ? formatWindowRange(
+        interval.nextWeatherWindow.start,
+        interval.nextWeatherWindow.end,
+        plot.location.timezone,
       )
     : undefined;
   return {
@@ -239,9 +286,11 @@ async function confirmComplete(): Promise<void> {
             </h2>
             <p class="font-weight-medium mb-1">
               {{
-                $t('pages.tasks.recommendations.period', {
-                  range: recommendation.range,
-                })
+                recommendation.hasTime
+                  ? $t('pages.tasks.recommendations.period', {
+                      range: recommendation.range,
+                    })
+                  : recommendation.range
               }}
             </p>
             <p>
@@ -272,9 +321,14 @@ async function confirmComplete(): Promise<void> {
             </p>
             <p v-if="intervalNotice.nextWindow" class="mt-1">
               {{
-                $t('pages.tasks.interval.nextWindow', {
-                  range: intervalNotice.nextWindow,
-                })
+                $t(
+                  intervalNotice.nextWindow.hasTime
+                    ? 'pages.tasks.interval.nextWindow'
+                    : 'pages.tasks.interval.nextWindowDate',
+                  {
+                    range: intervalNotice.nextWindow.range,
+                  },
+                )
               }}
             </p>
             <p
