@@ -143,7 +143,8 @@
       "interval": {
         "title": "Проверка интервала",
         "insufficientTitle": "Недостаточно данных",
-        "earliestAllowed": "Допустимо с {time} по времени участка",
+        "earliestAllowedDate": "Не раньше {date}",
+        "earliestAllowedWithTime": "Не раньше {date}, {time} (по времени участка)",
         "nextWindow": "Ближайшее подходящее окно: {range} по времени участка",
         "noUpcomingWindow": "В ближайшем прогнозе подходящего окна после окончания интервала пока нет.",
         "reasons": {

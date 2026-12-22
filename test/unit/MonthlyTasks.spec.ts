@@ -1155,7 +1155,9 @@ describe('Monthly tasks', () => {
     expect(details.text()).toContain(
       'Минимальный интервал после предыдущей обработки ещё не завершился.',
     );
-    expect(details.text()).toMatch(/Допустимо с 4 мая.*10:45/);
+    expect(details.text()).toContain(
+      'Не раньше 4 мая, 10:45 (по времени участка)',
+    );
     expect(details.text()).toMatch(/Ближайшее подходящее окно:.*5 мая/);
     expect(details.text()).toContain('Перед работой проверьте инструкцию');
     expect(details.find('button').text()).toBe('Отметить выполненной');
@@ -1173,7 +1175,9 @@ describe('Monthly tasks', () => {
     await wrapper.vm.$router.push('/tasks/system-treat-apples');
     await flushPromises();
     const updatedDetails = wrapper.getComponent(TaskDetails);
-    expect(updatedDetails.text()).toMatch(/Допустимо с 7 мая.*00:00/);
+    expect(
+      updatedDetails.get('.task-details__interval .font-weight-medium').text(),
+    ).toBe('Не раньше 7 мая');
     expect(updatedDetails.text()).toMatch(/Ближайшее подходящее окно:.*7 мая/);
   });
 

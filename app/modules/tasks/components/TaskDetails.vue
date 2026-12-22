@@ -2,6 +2,7 @@
 import UserTaskTag from '~/shared/components/UserTaskTag.vue';
 import type { Plot, TaskDetails } from '~/domain/garden';
 import DetailHeader from '~/shared/components/DetailHeader.vue';
+import { localTreatmentFields } from '~/shared/local-treatment-time';
 import { useTaskCompletionStore } from '../task-completion-store';
 import TaskTreatmentDialog from './TaskTreatmentDialog.vue';
 
@@ -54,6 +55,19 @@ const recommendation = computed(() => {
   };
 });
 
+function formatEarliestAllowed(iso: string, timeZone: string): string {
+  const instant = new Date(iso);
+  const date = new Intl.DateTimeFormat(locale.value, {
+    timeZone,
+    day: 'numeric',
+    month: 'long',
+  }).format(instant);
+  const { time } = localTreatmentFields(instant, timeZone);
+  return time === '00:00'
+    ? t('pages.tasks.interval.earliestAllowedDate', { date })
+    : t('pages.tasks.interval.earliestAllowedWithTime', { date, time });
+}
+
 const intervalNotice = computed(() => {
   if (state.value.status !== 'ready') return;
   const { details, plot } = state.value;
@@ -67,7 +81,7 @@ const intervalNotice = computed(() => {
   }
   const formatter = plotDateTimeFormatter(plot.location.timezone);
   const earliestAllowed = interval.earliestAllowedAt
-    ? formatter.format(new Date(interval.earliestAllowedAt))
+    ? formatEarliestAllowed(interval.earliestAllowedAt, plot.location.timezone)
     : undefined;
   const nextWindow = interval.nextWeatherWindow
     ? formatter.formatRange(
@@ -254,11 +268,7 @@ async function confirmComplete(): Promise<void> {
               v-if="intervalNotice.earliestAllowed"
               class="font-weight-medium mt-2"
             >
-              {{
-                $t('pages.tasks.interval.earliestAllowed', {
-                  time: intervalNotice.earliestAllowed,
-                })
-              }}
+              {{ intervalNotice.earliestAllowed }}
             </p>
             <p v-if="intervalNotice.nextWindow" class="mt-1">
               {{

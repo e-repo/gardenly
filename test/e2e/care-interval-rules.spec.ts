@@ -65,7 +65,11 @@ test('updates interval waiting time and truncated window after a newer manual tr
   await expect(
     page.getByRole('heading', { name: 'Проверка интервала' }),
   ).toBeVisible();
-  await expect(page.getByText(/Допустимо с 4 мая.*10:45/)).toBeVisible();
+  await expect(
+    page.getByText('Не раньше 4 мая, 10:45 (по времени участка)', {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(
     page.getByText(/Ближайшее подходящее окно:.*5 мая/),
   ).toBeVisible();
@@ -79,7 +83,9 @@ test('updates interval waiting time and truncated window after a newer manual tr
   await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
   await expect(waitingGroup).toContainText('1');
   await plan.getByRole('link', { name: /Обработка яблони/ }).click();
-  await expect(page.getByText(/Допустимо с 7 мая.*00:00/)).toBeVisible();
+  await expect(
+    page.getByText('Не раньше 7 мая', { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByText(/Ближайшее подходящее окно:.*7 мая/),
   ).toBeVisible();
@@ -124,7 +130,9 @@ test('moves an allowed repeat treatment out of weather-open when a newer manual 
   await expect(
     page.getByRole('heading', { name: 'Проверка интервала' }),
   ).toBeVisible();
-  await expect(page.getByText(/Допустимо с 18 мая.*00:00/)).toBeVisible();
+  await expect(
+    page.getByText('Не раньше 18 мая', { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByText(
       'В ближайшем прогнозе подходящего окна после окончания интервала пока нет.',
