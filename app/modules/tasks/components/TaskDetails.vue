@@ -32,21 +32,54 @@ const taskContext = computed(() => {
     : plot.name;
 });
 
-const recommendation = computed(() => {
-  if (state.value.status !== 'ready') return;
-  const { details, plot } = state.value;
-  const window = details.weatherWindow;
-  if (!window || completion.status(details.task) !== 'open') return;
-  const formatter = new Intl.DateTimeFormat(locale.value, {
-    timeZone: plot.location.timezone,
+function plotDateTimeFormatter(timeZone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale.value, {
+    timeZone,
     day: 'numeric',
     month: 'long',
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+const recommendation = computed(() => {
+  if (state.value.status !== 'ready') return;
+  const { details, plot } = state.value;
+  const window = details.weatherWindow;
+  if (!window || completion.status(details.task) !== 'open') return;
+  const formatter = plotDateTimeFormatter(plot.location.timezone);
   return {
     range: formatter.formatRange(new Date(window.start), new Date(window.end)),
     reason: window.reason,
+  };
+});
+
+const intervalNotice = computed(() => {
+  if (state.value.status !== 'ready') return;
+  const { details, plot } = state.value;
+  const interval = details.careInterval;
+  if (
+    !interval ||
+    details.weatherWindow ||
+    completion.status(details.task) !== 'open'
+  ) {
+    return;
+  }
+  const formatter = plotDateTimeFormatter(plot.location.timezone);
+  const earliestAllowed = interval.earliestAllowedAt
+    ? formatter.format(new Date(interval.earliestAllowedAt))
+    : undefined;
+  const nextWindow = interval.nextWeatherWindow
+    ? formatter.formatRange(
+        new Date(interval.nextWeatherWindow.start),
+        new Date(interval.nextWeatherWindow.end),
+      )
+    : undefined;
+  return {
+    status: interval.status,
+    reason: interval.reason,
+    earliestAllowed,
+    nextWindow,
   };
 });
 
@@ -201,6 +234,46 @@ async function confirmComplete(): Promise<void> {
               {{ $t(`pages.tasks.recommendations.${recommendation.reason}`) }}
             </p>
           </div>
+          <div
+            v-else-if="intervalNotice"
+            class="task-details__interval mt-4 pa-3 bg-background"
+          >
+            <h2 class="text-subtitle-1">
+              {{
+                $t(
+                  intervalNotice.status === 'insufficient-data'
+                    ? 'pages.tasks.interval.insufficientTitle'
+                    : 'pages.tasks.interval.title',
+                )
+              }}
+            </h2>
+            <p>
+              {{ $t(`pages.tasks.interval.reasons.${intervalNotice.reason}`) }}
+            </p>
+            <p
+              v-if="intervalNotice.earliestAllowed"
+              class="font-weight-medium mt-2"
+            >
+              {{
+                $t('pages.tasks.interval.earliestAllowed', {
+                  time: intervalNotice.earliestAllowed,
+                })
+              }}
+            </p>
+            <p v-if="intervalNotice.nextWindow" class="mt-1">
+              {{
+                $t('pages.tasks.interval.nextWindow', {
+                  range: intervalNotice.nextWindow,
+                })
+              }}
+            </p>
+            <p
+              v-else-if="intervalNotice.status !== 'insufficient-data'"
+              class="mt-1"
+            >
+              {{ $t('pages.tasks.interval.noUpcomingWindow') }}
+            </p>
+          </div>
           <template v-if="state.details.instruction">
             <h2 class="text-subtitle-1 mt-5 mb-1">
               {{ $t('pages.tasks.details.instruction') }}
@@ -282,5 +355,10 @@ async function confirmComplete(): Promise<void> {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 8px 16px;
+}
+
+.task-details__interval {
+  border: 1px solid rgb(var(--v-theme-teal-lighten-3));
+  border-radius: 4px;
 }
 </style>

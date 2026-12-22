@@ -57,9 +57,8 @@ info:
        `startTime`/`endTime`.
 
     ### Будущие расширения (пока не входят в репозитории)
-    Аутентификация, SSE-поток обновлений месячного плана, поля правил интервалов обработок
-    (`care-interval-rules`), загрузка фото будут добавляться по мере реализации соответствующих
-    OpenSpec changes.
+    Аутентификация, SSE-поток обновлений месячного плана и загрузка фото будут добавляться
+    по мере реализации соответствующих OpenSpec changes.
 
 servers:
   - url: https://api.gardenly.app
@@ -697,8 +696,9 @@ paths:
       summary: Получить детали задачи
       description: |
         Стандартный `Get` (AIP-131; плоский URI по `taskId`). Возвращает задачу вместе с
-        инструкцией, отображаемым названием связанной посадки (`target`) и активным погодным
-        окном (`weatherWindow`), если задача открыта и окно действует в текущем прогнозе.
+        инструкцией, отображаемым названием связанной посадки (`target`), активным погодным
+        окном (`weatherWindow`) и результатом проверки интервала повторной обработки
+        (`careInterval`), если для открытой задачи действует интервальное правило.
         Соответствует `GardenRepository.getTask(id)` (HTTP 404 преобразуется клиентом в `null`).
       responses:
         '200':
@@ -1732,6 +1732,7 @@ components:
       enum:
         - dryInspection
         - initialTreatment
+        - repeatTreatment
 
     TaskWeatherWindow:
       type: object
@@ -1747,6 +1748,42 @@ components:
         reason:
           $ref: '#/components/schemas/TaskWeatherWindowReason'
 
+    TaskCareIntervalStatus:
+      type: string
+      enum:
+        - allowed
+        - waiting
+        - insufficient-data
+      description: |
+        Результат проверки минимального интервала повторной обработки по истории `CareRecord`:
+        - `allowed` — минимальный интервал выдержан;
+        - `waiting` — минимальный интервал ещё не завершился;
+        - `insufficient-data` — истории недостаточно для подтверждения интервала.
+
+    TaskCareIntervalReason:
+      type: string
+      enum:
+        - intervalSatisfied
+        - intervalActive
+        - noMatchingRecord
+        - ambiguousRecord
+        - historyUnavailable
+
+    TaskCareInterval:
+      type: object
+      required:
+        - status
+        - reason
+      properties:
+        status:
+          $ref: '#/components/schemas/TaskCareIntervalStatus'
+        reason:
+          $ref: '#/components/schemas/TaskCareIntervalReason'
+        earliestAllowedAt:
+          $ref: '#/components/schemas/UtcTimestamp'
+        nextWeatherWindow:
+          $ref: '#/components/schemas/TaskWeatherWindow'
+
     TaskDetails:
       type: object
       required:
@@ -1756,6 +1793,8 @@ components:
           $ref: '#/components/schemas/Task'
         weatherWindow:
           $ref: '#/components/schemas/TaskWeatherWindow'
+        careInterval:
+          $ref: '#/components/schemas/TaskCareInterval'
         instruction:
           type: string
           description: Подробная инструкция по выполнению работы

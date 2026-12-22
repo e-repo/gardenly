@@ -103,13 +103,31 @@ export interface Task {
 export interface TaskWeatherWindow {
   start: string;
   end: string;
-  reason: 'dryInspection' | 'initialTreatment';
+  reason: 'dryInspection' | 'initialTreatment' | 'repeatTreatment';
+}
+
+export type TaskCareIntervalStatus =
+  'allowed' | 'waiting' | 'insufficient-data';
+
+export type TaskCareIntervalReason =
+  | 'intervalSatisfied'
+  | 'intervalActive'
+  | 'noMatchingRecord'
+  | 'ambiguousRecord'
+  | 'historyUnavailable';
+
+export interface TaskCareInterval {
+  status: TaskCareIntervalStatus;
+  reason: TaskCareIntervalReason;
+  earliestAllowedAt?: string;
+  nextWeatherWindow?: TaskWeatherWindow;
 }
 
 export type RecommendationStatus = 'available' | 'none' | 'unavailable';
 
 export interface TaskDetails {
   weatherWindow?: TaskWeatherWindow;
+  careInterval?: TaskCareInterval;
   task: Task;
   instruction?: string;
   target?: string;

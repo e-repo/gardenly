@@ -28,8 +28,10 @@ import type {
   PlotPlantsPageRequest,
   Plot,
   Task,
+  TaskCareInterval,
   TaskCompletion,
   TaskDetails,
+  TaskWeatherWindow,
   UpdatePlantInput,
   UpdatePlotInput,
   UserProfile,
@@ -44,8 +46,13 @@ import {
 } from '~/domain/calendar';
 import { treatmentTimeToUtc } from '~/shared/local-treatment-time';
 import {
+  careIntervalRuleFor,
+  evaluateCareInterval,
+} from './mock/care-intervals';
+import {
   prepareForecast,
   evaluateForecast,
+  evaluateRepeatTreatmentWindows,
   taskWeatherGroup,
   taskWindow,
   type ForecastInterval,
@@ -317,6 +324,7 @@ export class MockGardenRepository implements GardenRepository {
   constructor(
     now = new Date(),
     private readonly readForecast: ReadForecast = prepareForecast(now),
+    private readonly readHistory?: (plotId: string) => readonly CareRecord[],
   ) {
     this.tasks = createSystemTaskExamples(this.plots, now);
   }
@@ -695,23 +703,84 @@ export class MockGardenRepository implements GardenRepository {
     return result;
   }
 
+  private historyFor(plotId: string): readonly CareRecord[] | null {
+    try {
+      return this.readHistory
+        ? this.readHistory(plotId)
+        : this.plotCareRecords(plotId);
+    } catch {
+      return null;
+    }
+  }
+
   private forecastFor(plotId: string) {
     const plot = this.plots.find((candidate) => candidate.id === plotId);
     const now = new Date();
+    const nowInstant = utcInstant(now);
     const zone = plot?.location.timezone ?? 'UTC';
     const month = localCalendarDate(now, zone).slice(0, 7);
     const nextMonth = new Date(month + '-01T00:00:00Z');
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
-    const end =
+    const monthEnd =
       treatmentTimeToUtc(nextMonth.toISOString().slice(0, 10), '00:00', zone) ??
-      utcInstant(now);
+      nowInstant;
     let intervals: readonly ForecastInterval[];
     try {
       intervals = plot ? this.readForecast(plot) : [];
     } catch {
       intervals = [];
     }
-    return { month, ...evaluateForecast(intervals, utcInstant(now), end) };
+    return {
+      month,
+      now: nowInstant,
+      monthEnd,
+      timeZone: zone,
+      intervals,
+      records: this.historyFor(plotId),
+      ...evaluateForecast(intervals, nowInstant, monthEnd),
+    };
+  }
+
+  private assessTask(
+    task: Task,
+    forecast: ReturnType<MockGardenRepository['forecastFor']>,
+  ): {
+    weatherGroup: MonthlyTaskGroup;
+    weatherWindow?: TaskWeatherWindow;
+    careInterval?: TaskCareInterval;
+  } {
+    const rule = task.status === 'open' ? careIntervalRuleFor(task) : undefined;
+    if (!rule) {
+      return {
+        weatherGroup: taskWeatherGroup(task, forecast, forecast.month),
+        weatherWindow: taskWindow(task, forecast, forecast.month),
+      };
+    }
+
+    const baseInterval = evaluateCareInterval(
+      task,
+      rule,
+      forecast.records,
+      forecast.timeZone,
+      forecast.now,
+    );
+    if (task.date.slice(0, 7) !== forecast.month) {
+      return { weatherGroup: 'weather-waiting', careInterval: baseInterval };
+    }
+    const { activeWindow, nextWindow } = evaluateRepeatTreatmentWindows(
+      forecast.intervals,
+      forecast.now,
+      forecast.monthEnd,
+      baseInterval,
+      rule.minimumDryHours,
+    );
+    return {
+      weatherGroup: activeWindow ? 'weather-open' : 'weather-waiting',
+      weatherWindow: activeWindow,
+      careInterval: nextWindow
+        ? { ...baseInterval, nextWeatherWindow: nextWindow }
+        : baseInterval,
+    };
   }
 
   private openMonthlyTasks(plotId: string, month: string): MonthlyTask[] {
@@ -725,7 +794,7 @@ export class MockGardenRepository implements GardenRepository {
       )
       .map((task): MonthlyTask => ({
         ...task,
-        weatherGroup: taskWeatherGroup(task, forecast, forecast.month),
+        weatherGroup: this.assessTask(task, forecast).weatherGroup,
       }));
   }
 
@@ -748,7 +817,7 @@ export class MockGardenRepository implements GardenRepository {
         completed += 1;
         continue;
       }
-      counts[taskWeatherGroup(task, forecast, forecast.month)] += 1;
+      counts[this.assessTask(task, forecast).weatherGroup] += 1;
     }
     const groups = monthlyTaskGroups.map((group) => ({
       group,
@@ -872,9 +941,11 @@ export class MockGardenRepository implements GardenRepository {
     }
 
     const forecast = this.forecastFor(task.plotId);
+    const assessment = this.assessTask(task, forecast);
     return Promise.resolve({
       task: structuredClone(task),
-      weatherWindow: taskWindow(task, forecast, forecast.month),
+      weatherWindow: structuredClone(assessment.weatherWindow),
+      careInterval: structuredClone(assessment.careInterval),
       instruction: taskInstructions.get(id),
       target: task.plantId
         ? this.plantLabels(task.plotId).get(task.plantId)

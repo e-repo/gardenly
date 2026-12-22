@@ -3,6 +3,7 @@ import type {
   MonthlyTaskGroup,
   Plot,
   Task,
+  TaskCareInterval,
   TaskWeatherWindow,
 } from '~/domain/garden';
 import { treatmentTimeToUtc } from '~/shared/local-treatment-time';
@@ -17,6 +18,8 @@ export interface ForecastInterval {
 
 export type ReadForecast = (plot: Plot) => readonly ForecastInterval[];
 
+const HOUR_MS = 3_600_000;
+
 export function prepareForecast(issued: Date): ReadForecast {
   return (plot) => {
     if (plot.id !== 'dacha' && plot.id !== 'home') return [];
@@ -27,7 +30,7 @@ export function prepareForecast(issued: Date): ReadForecast {
     hour.setUTCMinutes(0, 0, 0);
     let start = utcInstant(hour);
     if (plot.id === 'dacha') {
-      const end = utcInstant(new Date(hour.getTime() + 5 * 3600000));
+      const end = utcInstant(new Date(hour.getTime() + 5 * HOUR_MS));
       intervals.push({
         start,
         end,
@@ -75,6 +78,114 @@ function isSuitable(
   );
 }
 
+interface TimeSpan {
+  start: string;
+  end: string;
+}
+
+function collectSuitableSpans(
+  intervals: readonly ForecastInterval[],
+  startIndex: number,
+  monthEnd: string,
+  reason: TaskWeatherWindow['reason'],
+): TimeSpan[] {
+  const spans: TimeSpan[] = [];
+  let activeSpan: TimeSpan | undefined;
+  for (const row of intervals.slice(startIndex)) {
+    if (row.start >= monthEnd) break;
+    if (!isSuitable(row, reason)) {
+      activeSpan = undefined;
+      continue;
+    }
+    const end = row.end > monthEnd ? monthEnd : row.end;
+    if (end <= row.start) {
+      activeSpan = undefined;
+      continue;
+    }
+    if (activeSpan?.end === row.start) {
+      activeSpan.end = end;
+    } else {
+      activeSpan = { start: row.start, end };
+      spans.push(activeSpan);
+    }
+  }
+  return spans;
+}
+
+function hasDuration(start: string, end: string, minMs: number): boolean {
+  return Date.parse(end) - Date.parse(start) >= minMs;
+}
+
+interface RepeatTreatmentWindows {
+  activeWindow?: TaskWeatherWindow;
+  nextWindow?: TaskWeatherWindow;
+}
+
+function matchSpanWindow(
+  span: TimeSpan,
+  earliest: string,
+  now: string,
+  minMs: number,
+  isAllowed: boolean,
+): RepeatTreatmentWindows | undefined {
+  const usableStart = span.start >= earliest ? span.start : earliest;
+  if (usableStart >= span.end) return undefined;
+  const window: TaskWeatherWindow = {
+    start: usableStart,
+    end: span.end,
+    reason: 'repeatTreatment',
+  };
+  if (isAllowed && usableStart <= now && now < span.end) {
+    return hasDuration(now, span.end, minMs)
+      ? { activeWindow: window }
+      : undefined;
+  }
+  return usableStart > now && hasDuration(usableStart, span.end, minMs)
+    ? { nextWindow: window }
+    : undefined;
+}
+
+export function evaluateRepeatTreatmentWindows(
+  intervals: readonly ForecastInterval[],
+  now: string,
+  monthEnd: string,
+  careInterval: TaskCareInterval,
+  minimumDryHours: number,
+): RepeatTreatmentWindows {
+  const currentIndex = intervals.findIndex(
+    (row) => row.start <= now && now < row.end,
+  );
+  if (
+    intervals[currentIndex]?.precipitationMm === undefined ||
+    careInterval.status === 'insufficient-data' ||
+    !careInterval.earliestAllowedAt
+  ) {
+    return {};
+  }
+
+  const minMs = minimumDryHours * HOUR_MS;
+  const isAllowed = careInterval.status === 'allowed';
+  const spans = collectSuitableSpans(
+    intervals,
+    currentIndex,
+    monthEnd,
+    'repeatTreatment',
+  );
+
+  for (const span of spans) {
+    const matched = matchSpanWindow(
+      span,
+      careInterval.earliestAllowedAt,
+      now,
+      minMs,
+      isAllowed,
+    );
+    if (matched) return matched;
+  }
+
+  return {};
+}
+
 export function evaluateForecast(
   intervals: readonly ForecastInterval[],
   now: string,
@@ -94,7 +205,7 @@ export function evaluateForecast(
     if (end > monthEnd) end = monthEnd;
     // The demo product needs two dry hours after starting the work.
     if (reason === 'initialTreatment') {
-      const lastStart = utcInstant(new Date(Date.parse(end) - 2 * 3600000));
+      const lastStart = utcInstant(new Date(Date.parse(end) - 2 * HOUR_MS));
       if (lastStart < now) return;
       end = lastStart;
     }

@@ -1135,4 +1135,88 @@ describe('Monthly tasks', () => {
       ),
     ).toBe(true);
   });
+
+  it('shows interval waiting status, updates after a newer manual record, and keeps completion accessible', async () => {
+    const repository = new MockGardenRepository(now);
+    const wrapper = await mountTasks(repository, 'dacha');
+
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('3');
+    expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('1');
+    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('a[href="/tasks/system-treat-apples"]').exists()).toBe(
+      true,
+    );
+
+    await wrapper.vm.$router.push('/tasks/system-treat-apples');
+    await flushPromises();
+    const details = wrapper.getComponent(TaskDetails);
+    expect(details.text()).toContain('Проверка интервала');
+    expect(details.text()).toContain(
+      'Минимальный интервал после предыдущей обработки ещё не завершился.',
+    );
+    expect(details.text()).toMatch(/Допустимо с 4 мая.*10:45/);
+    expect(details.text()).toMatch(/Ближайшее подходящее окно:.*5 мая/);
+    expect(details.text()).toContain('Перед работой проверьте инструкцию');
+    expect(details.find('button').text()).toBe('Отметить выполненной');
+
+    await repository.createCareRecord('dacha', {
+      type: 'treatment',
+      performedDate: '2026-04-22',
+      plantId: 'apple-antonovka',
+      productName: 'Скор',
+      dosage: '2 мл на 10 л воды',
+    });
+
+    await wrapper.vm.$router.push('/tasks');
+    await flushPromises();
+    await wrapper.vm.$router.push('/tasks/system-treat-apples');
+    await flushPromises();
+    const updatedDetails = wrapper.getComponent(TaskDetails);
+    expect(updatedDetails.text()).toMatch(/Допустимо с 7 мая.*00:00/);
+    expect(updatedDetails.text()).toMatch(/Ближайшее подходящее окно:.*7 мая/);
+  });
+
+  it('places repeat treatment in weather-open when allowed and shows insufficient data when history cannot be verified', async () => {
+    const readyNow = new Date('2026-05-05T06:00:00Z');
+    vi.setSystemTime(readyNow);
+    const readyRepo = new MockGardenRepository(readyNow);
+    const readyWrapper = await mountTasks(readyRepo, 'dacha');
+    expect(groupButton(readyWrapper, 'Подходящее время').text()).toContain('4');
+    expect(groupButton(readyWrapper, 'Ожидают погоды').text()).toContain('0');
+    await groupButton(readyWrapper, 'Подходящее время').trigger('click');
+    await flushPromises();
+    expect(
+      readyWrapper.find('a[href="/tasks/system-treat-apples"]').exists(),
+    ).toBe(true);
+
+    await readyWrapper.vm.$router.push('/tasks/system-treat-apples');
+    await flushPromises();
+    const readyDetails = readyWrapper.getComponent(TaskDetails);
+    expect(readyDetails.text()).toContain('Подходящее время');
+    expect(readyDetails.text()).toContain(
+      'Минимальный интервал после предыдущей обработки выдержан.',
+    );
+    readyWrapper.unmount();
+
+    const brokenRepo = new MockGardenRepository(readyNow, undefined, () => {
+      throw new Error('History unavailable');
+    });
+    const brokenWrapper = await mountTasks(brokenRepo, 'dacha');
+    expect(groupButton(brokenWrapper, 'Подходящее время').text()).toContain(
+      '3',
+    );
+    expect(groupButton(brokenWrapper, 'Ожидают погоды').text()).toContain('1');
+    await brokenWrapper.vm.$router.push('/tasks/system-treat-apples');
+    await flushPromises();
+    const brokenDetails = brokenWrapper.getComponent(TaskDetails);
+    expect(brokenDetails.text()).toContain('Недостаточно данных');
+    expect(brokenDetails.text()).toContain(
+      'Не удалось проверить историю ухода участка.',
+    );
+    expect(brokenDetails.text()).toContain(
+      'Перед работой проверьте инструкцию',
+    );
+    expect(brokenDetails.find('button').text()).toBe('Отметить выполненной');
+  });
 });
