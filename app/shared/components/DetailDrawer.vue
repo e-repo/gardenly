@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useDisplay } from 'vuetify';
-import { Touch as vTouch } from 'vuetify/directives';
 
 const props = defineProps<{
   open: boolean;
@@ -20,6 +19,8 @@ const headingId = useId();
 const titleRef = useTemplateRef<HTMLHeadingElement>('title');
 
 let previousFocus: HTMLElement | null = null;
+let swipeStart: { x: number; y: number } | null = null;
+let swipeDirection: 'horizontal' | 'vertical' | null = null;
 
 function requestClose(): void {
   if (!props.persistent) {
@@ -27,13 +28,53 @@ function requestClose(): void {
   }
 }
 
-const swipe = {
-  right({ offsetX }: { offsetX: number }) {
-    if (offsetX >= 60) {
-      requestClose();
+function resetSwipe(): void {
+  swipeStart = null;
+  swipeDirection = null;
+}
+
+function onTouchStart(event: TouchEvent): void {
+  const touch = event.changedTouches[0];
+  if (!touch || event.touches.length > 1 || props.persistent || !props.open) {
+    resetSwipe();
+    return;
+  }
+  swipeStart = { x: touch.clientX, y: touch.clientY };
+  swipeDirection = null;
+}
+
+function onTouchMove(event: TouchEvent): void {
+  if (!swipeStart) return;
+  const touch = event.changedTouches[0];
+  if (!touch) return;
+  const dx = touch.clientX - swipeStart.x;
+  const dy = touch.clientY - swipeStart.y;
+  if (swipeDirection === null) {
+    // Decide before Android Chrome's ~8 px touch slop starts a native scroll.
+    if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+    swipeDirection = dx > 0 && Math.abs(dy) < dx ? 'horizontal' : 'vertical';
+  }
+  if (swipeDirection === 'horizontal' && event.cancelable) {
+    event.preventDefault();
+  }
+}
+
+function onTouchEnd(event: TouchEvent): void {
+  if (!swipeStart) return;
+  const touch = event.changedTouches[0];
+  const dx = touch ? touch.clientX - swipeStart.x : 0;
+  const dy = touch ? touch.clientY - swipeStart.y : 0;
+  const isHorizontal =
+    swipeDirection === 'horizontal' ||
+    (swipeDirection === null && dx >= 60 && Math.abs(dy) < dx);
+  resetSwipe();
+  if (isHorizontal && dx >= 60) {
+    if (event.cancelable) {
+      event.preventDefault();
     }
-  },
-};
+    requestClose();
+  }
+}
 
 watch(
   () => props.open,
@@ -92,8 +133,11 @@ function onModelValueUpdate(value: boolean): void {
     >
       <template #prepend>
         <div
-          v-touch="swipe"
           class="detail-drawer-heading d-flex align-center justify-space-between ps-4 pe-2 py-1"
+          @touchstart.passive="onTouchStart"
+          @touchmove="onTouchMove"
+          @touchend="onTouchEnd"
+          @touchcancel="resetSwipe"
         >
           <h2
             :id="headingId"
@@ -114,7 +158,14 @@ function onModelValueUpdate(value: boolean): void {
         </div>
       </template>
       <v-fade-transition>
-        <div v-if="open" v-touch="swipe" class="detail-drawer-body pa-3">
+        <div
+          v-if="open"
+          class="detail-drawer-body pa-3"
+          @touchstart.passive="onTouchStart"
+          @touchmove="onTouchMove"
+          @touchend="onTouchEnd"
+          @touchcancel="resetSwipe"
+        >
           <slot />
         </div>
       </v-fade-transition>
