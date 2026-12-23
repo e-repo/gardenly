@@ -81,8 +81,6 @@ export const careWorkTypes = [
   'pruning',
   'feeding',
   'treatment',
-  'watering',
-  'inspection',
   'transplanting',
   'other',
 ] as const;
@@ -103,7 +101,7 @@ export interface Task {
 export interface TaskWeatherWindow {
   start: string;
   end: string;
-  reason: 'dryInspection' | 'initialTreatment' | 'repeatTreatment';
+  reason: 'initialTreatment' | 'repeatTreatment';
 }
 
 export type TaskCareIntervalStatus =

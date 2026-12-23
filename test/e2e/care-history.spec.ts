@@ -29,7 +29,7 @@ test('shows a completed task and reorders an edited manual treatment at 320 px',
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/tasks/system-inspect-apples');
+  await page.goto('/tasks/system-prune-apples');
   await page.getByRole('button', { name: 'Отметить выполненной' }).click();
   await page
     .getByRole('dialog', { name: 'Отметить задачу выполненной?' })
@@ -106,7 +106,9 @@ test('distinguishes two similar plants when recording and filtering work at 320 
   await history.getByRole('button', { name: 'Записать работу' }).click();
   const dialog = page.getByRole('dialog', { name: 'Записать работу' });
   await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
-  await page.getByRole('option', { name: 'Полив' }).click();
+  await expect(page.getByRole('option', { name: 'Полив' })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: 'Осмотр' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Подкормка' }).click();
   await dialog.getByRole('combobox', { name: /Посадка/ }).press('Enter');
   for (const name of [older, newer]) {
     const option = page.getByRole('option', { name });
@@ -143,7 +145,7 @@ test('paginates a calendar range inside the drawer and keeps the heading fixed',
     if (!repo) throw new Error('Missing repository');
     for (let i = 1; i <= 15; i++) {
       await repo.createCareRecord('dacha', {
-        type: 'watering',
+        type: 'feeding',
         performedDate: `2026-05-${String(i).padStart(2, '0')}`,
       });
     }
@@ -299,7 +301,7 @@ test('opens plant history from a plant row at 390 px, prefills the plant when ad
         .$gardenRepository;
     if (!repo) throw new Error('Missing repository');
     await repo.createCareRecord('dacha', {
-      type: 'watering',
+      type: 'feeding',
       plantId: 'cherry-molodezhnaya',
       performedDate: '2026-04-01',
     });
@@ -369,7 +371,7 @@ test('opens plant history from a plant row at 390 px, prefills the plant when ad
     /Вишня Молодёжная/,
   );
   await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
-  await page.getByRole('option', { name: 'Полив' }).click();
+  await page.getByRole('option', { name: 'Подкормка' }).click();
   await dialog.getByRole('button', { name: 'Сохранить' }).click();
 
   await expect(rows).toHaveCount(3);
@@ -487,7 +489,7 @@ test('searches plants from 3 characters in history filter and manual care form a
   await history.getByRole('button', { name: 'Записать работу' }).click();
   const dialog = page.getByRole('dialog', { name: 'Записать работу' });
   await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
-  await page.getByRole('option', { name: 'Полив' }).click();
+  await page.getByRole('option', { name: 'Подкормка' }).click();
 
   const dialogPlant = dialog.getByRole('combobox', { name: /Посадка/ });
   await dialogPlant.click();

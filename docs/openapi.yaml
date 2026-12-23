@@ -1552,8 +1552,6 @@ components:
         - pruning
         - feeding
         - treatment
-        - watering
-        - inspection
         - transplanting
         - other
 
@@ -1730,7 +1728,6 @@ components:
     TaskWeatherWindowReason:
       type: string
       enum:
-        - dryInspection
         - initialTreatment
         - repeatTreatment
 

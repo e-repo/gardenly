@@ -109,7 +109,7 @@ test('moves an allowed repeat treatment out of weather-open when a newer manual 
   const plan = page.getByRole('region', { name: 'Задачи на май' });
   const openGroup = plan.getByRole('button', { name: /Подходящее время/ });
   const waitingGroup = plan.getByRole('button', { name: /Ожидают погоды/ });
-  await expect(openGroup).toContainText('4');
+  await expect(openGroup).toContainText('2');
   await expect(waitingGroup).toContainText('0');
 
   await openGroup.click();
@@ -122,7 +122,7 @@ test('moves an allowed repeat treatment out of weather-open when a newer manual 
 
   await page.getByRole('link', { name: 'Задачи', exact: true }).click();
   await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
-  await expect(openGroup).toContainText('3');
+  await expect(openGroup).toContainText('1');
   await expect(waitingGroup).toContainText('1');
 
   await waitingGroup.click();

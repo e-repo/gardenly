@@ -1,9 +1,9 @@
 [
   {
-    "id": "dacha-inspection-2026-05-10",
+    "id": "dacha-pruning-2026-05-10",
     "plotId": "dacha",
     "plantId": "cherry-molodezhnaya",
-    "type": "inspection",
+    "type": "pruning",
     "performedAt": "2026-05-10T08:30:00Z",
     "createdAt": "2026-05-10T08:35:00Z",
     "performedDate": "2026-05-10"

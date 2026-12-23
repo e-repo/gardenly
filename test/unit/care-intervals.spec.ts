@@ -65,7 +65,7 @@ describe('Care interval evaluation', () => {
       careIntervalRuleFor({ ...appleTask, id: 'system-first-treatment' }),
     ).toBeUndefined();
     expect(
-      careIntervalRuleFor({ ...appleTask, type: 'inspection' }),
+      careIntervalRuleFor({ ...appleTask, type: 'pruning' }),
     ).toBeUndefined();
     expect(normalizeProductName('  Скор   Плюс ')).toBe('скор плюс');
   });
@@ -164,9 +164,9 @@ describe('Care interval evaluation', () => {
       plantId: 'cherry-molodezhnaya',
       performedAt: '2026-06-05T10:00:00Z',
     });
-    const inspection = makeRecord({
-      id: 'inspection',
-      type: 'inspection',
+    const pruning = makeRecord({
+      id: 'pruning',
+      type: 'pruning',
       performedAt: '2026-06-05T10:00:00Z',
     });
     const otherProduct = makeRecord({
@@ -179,7 +179,7 @@ describe('Care interval evaluation', () => {
       evaluateCareInterval(
         appleTask,
         fiveDayRule,
-        [base, otherPlot, otherPlant, inspection, otherProduct],
+        [base, otherPlot, otherPlant, pruning, otherProduct],
         timeZone,
         '2026-06-06T06:00:00Z',
       ),
@@ -548,9 +548,9 @@ describe('Care interval weather window composition', () => {
       '2026-05',
     );
     expect(readySummary.groups).toEqual([
-      { group: 'weather-open', count: 4 },
+      { group: 'weather-open', count: 2 },
       { group: 'weather-waiting', count: 0 },
-      { group: 'any-weather', count: 106 },
+      { group: 'any-weather', count: 107 },
     ]);
     const readyDetails = await readyRepo.getTask('system-treat-apples');
     expect(readyDetails?.weatherWindow).toEqual({
@@ -577,9 +577,9 @@ describe('Care interval weather window composition', () => {
       '2026-05',
     );
     expect(brokenSummary.groups).toEqual([
-      { group: 'weather-open', count: 3 },
+      { group: 'weather-open', count: 1 },
       { group: 'weather-waiting', count: 1 },
-      { group: 'any-weather', count: 106 },
+      { group: 'any-weather', count: 107 },
     ]);
     const brokenDetails = await brokenHistoryRepo.getTask(
       'system-treat-apples',

@@ -71,7 +71,7 @@ describe('Care history', () => {
     const rows = wrapper.findAll('[role="listitem"]').map((row) => row.text());
     expect(rows).toHaveLength(3);
     expect(rows[0]).toContain('11:30');
-    expect(rows[0]).toContain('Осмотр');
+    expect(rows[0]).toContain('Обрезка');
     expect(rows[0]).toContain('Посадка недоступна');
     expect(rows[1]).toContain('Яблоня Антоновка');
     expect(rows[1]).toContain('Скор · 2 мл на 10 л воды');
@@ -132,7 +132,7 @@ describe('History filters', () => {
   it('distinguishes matching plant labels across pages in the filter, timeline and editor', async () => {
     const repo = new MockGardenRepository();
     await repo.createCareRecord('dacha', {
-      type: 'watering',
+      type: 'feeding',
       plantId: 'apple-spartak-2',
       performedDate: '2025-03-01',
     });
@@ -208,7 +208,7 @@ describe('History filters', () => {
     expect(wrapper.text()).toContain('По выбранным фильтрам работ нет');
     await wrapper.get('button[aria-label="Очистить период"]').trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('Осмотр');
+    expect(wrapper.text()).toContain('Обрезка');
     expect(wrapper.text()).not.toContain('Скор');
     select.vm.$emit('update:modelValue', null);
     await flushPromises();
@@ -238,7 +238,7 @@ describe('History filters', () => {
   it('opens with a preselected initialPlantId newest first and allows changing or clearing the filter', async () => {
     const repo = new MockGardenRepository();
     await repo.createCareRecord('dacha', {
-      type: 'watering',
+      type: 'feeding',
       plantId: 'apple-antonovka',
       performedDate: '2025-03-01',
     });
@@ -268,7 +268,7 @@ describe('History filters', () => {
     select.vm.$emit('update:modelValue', 'cherry-molodezhnaya');
     await flushPromises();
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(1);
-    expect(wrapper.text()).toContain('Осмотр');
+    expect(wrapper.text()).toContain('Обрезка');
 
     select.vm.$emit('update:modelValue', null);
     await flushPromises();
@@ -310,7 +310,7 @@ describe('History filters', () => {
       'cherry-molodezhnaya',
     );
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(1);
-    expect(wrapper.text()).toContain('Осмотр');
+    expect(wrapper.text()).toContain('Обрезка');
 
     await wrapper.setProps({ initialPlantId: 'missing-plant' });
     await flushPromises();
@@ -324,7 +324,7 @@ describe('History pagination', () => {
     const repo = new MockGardenRepository();
     for (let i = 0; i < 11; i++) {
       await repo.createCareRecord('dacha', {
-        type: 'watering',
+        type: 'feeding',
         plantId: 'apple-antonovka',
         performedDate: '2025-03-01',
       });
@@ -373,7 +373,7 @@ describe('History pagination', () => {
     });
     await flushPromises();
     expect(wrapper.findAll('[role="listitem"]')).toHaveLength(1);
-    expect(wrapper.text()).toContain('Осмотр');
+    expect(wrapper.text()).toContain('Обрезка');
   });
   it('isolates pending plant and history requests across plots', async () => {
     const repo = new MockGardenRepository();
@@ -413,6 +413,13 @@ describe('Manual care form', () => {
     const wrapper = await mountHistory(repo);
     const form = await openForm(wrapper);
     const editor = wrapper.getComponent(CareRecordDialog);
+    expect(editor.getComponent(VSelect).props('items')).toEqual([
+      { value: 'pruning', title: 'Обрезка' },
+      { value: 'feeding', title: 'Подкормка' },
+      { value: 'treatment', title: 'Обработка' },
+      { value: 'transplanting', title: 'Пересадка' },
+      { value: 'other', title: 'Другая работа' },
+    ]);
     const date = editor.getComponent<ComponentPublicInstance>({
       name: 'CalendarDateField',
     });
@@ -447,20 +454,20 @@ describe('Manual care form', () => {
     await applyDay(wrapper);
     const form = await openForm(wrapper);
     const dialog = wrapper.getComponent(CareRecordDialog);
-    dialog.getComponent(VSelect).vm.$emit('update:modelValue', 'watering');
+    dialog.getComponent(VSelect).vm.$emit('update:modelValue', 'feeding');
     dialog.getComponent(VAutocomplete).vm.$emit('update:modelValue', null);
     await form.trigger('submit');
     await flushPromises();
     expect(useErrorNotificationsStore().currentNotification?.messageKey).toBe(
       'notifications.errors.saveCareRecord',
     );
-    expect(form.text()).toContain('Полив');
+    expect(form.text()).toContain('Подкормка');
     await form.trigger('submit');
     await flushPromises();
     expect(create).toHaveBeenCalledTimes(2);
-    expect(wrapper.text()).toContain('Полив');
+    expect(wrapper.text()).toContain('Подкормка');
     expect(create).toHaveBeenLastCalledWith('dacha', {
-      type: 'watering',
+      type: 'feeding',
       performedDate: '2026-04-25',
       plantId: undefined,
     });
@@ -482,6 +489,18 @@ describe('Manual care form', () => {
         .map((row) => row.text().includes('Редактировать')),
     ).toEqual([false, false, true]);
     const form = await openForm(wrapper, 'Редактировать');
+    expect(
+      wrapper
+        .getComponent(CareRecordDialog)
+        .getComponent(VSelect)
+        .props('items'),
+    ).toEqual([
+      { value: 'pruning', title: 'Обрезка' },
+      { value: 'feeding', title: 'Подкормка' },
+      { value: 'treatment', title: 'Обработка' },
+      { value: 'transplanting', title: 'Пересадка' },
+      { value: 'other', title: 'Другая работа' },
+    ]);
     expect(form.text()).toContain('Обработка');
     expect(form.findAll('input').map((field) => field.element.value)).toEqual(
       expect.arrayContaining(['05.04.2026', 'Скор', '2 мл на 10 л воды']),
@@ -515,18 +534,18 @@ describe('Manual care form', () => {
     wrapper
       .getComponent(CareRecordDialog)
       .getComponent(VSelect)
-      .vm.$emit('update:modelValue', 'watering');
+      .vm.$emit('update:modelValue', 'feeding');
     await form.trigger('submit');
     await flushPromises();
-    expect(form.text()).toContain('Полив');
-    expect(wrapper.get('[role="listitem"]').text()).not.toContain('Полив');
+    expect(form.text()).toContain('Подкормка');
+    expect(wrapper.get('[role="listitem"]').text()).not.toContain('Подкормка');
     await form.trigger('submit');
     await flushPromises();
     expect((await repo.getCareRecords('dacha'))[0]).toEqual({
       ...record,
-      type: 'watering',
+      type: 'feeding',
     });
-    expect(wrapper.get('[role="listitem"]').text()).toContain('Полив');
+    expect(wrapper.get('[role="listitem"]').text()).toContain('Подкормка');
   });
 
   it('retains the plant filter when only the new date is outside the period', async () => {
@@ -568,11 +587,11 @@ describe('Manual care form', () => {
     expect(firstDialog.getComponent(VAutocomplete).props('modelValue')).toBe(
       'apple-antonovka',
     );
-    firstDialog.getComponent(VSelect).vm.$emit('update:modelValue', 'watering');
+    firstDialog.getComponent(VSelect).vm.$emit('update:modelValue', 'feeding');
     await form.trigger('submit');
     await flushPromises();
     expect(create).toHaveBeenLastCalledWith('dacha', {
-      type: 'watering',
+      type: 'feeding',
       performedDate: '2026-04-25',
       plantId: 'apple-antonovka',
     });
@@ -615,7 +634,7 @@ describe('Manual care form', () => {
     await flushPromises();
 
     const unlinkedRecord = await repo.createCareRecord('dacha', {
-      type: 'inspection',
+      type: 'feeding',
       performedDate: '2026-04-24',
     });
     const plot = await repo.getPlot('dacha');
@@ -851,7 +870,7 @@ describe('Care plant search', () => {
       { value: distantPlant.id, title: 'Дальняя яблоня · дальний угол' },
     ]);
     dialogPlant.vm.$emit('update:modelValue', distantPlant.id);
-    dialog.getComponent(VSelect).vm.$emit('update:modelValue', 'watering');
+    dialog.getComponent(VSelect).vm.$emit('update:modelValue', 'feeding');
     await flushPromises();
     expect((dialogPlant.get('input').element as HTMLInputElement).value).toBe(
       'Дальняя яблоня · дальний угол',
@@ -859,7 +878,7 @@ describe('Care plant search', () => {
     await form.trigger('submit');
     await flushPromises();
     expect(createCareRecord).toHaveBeenLastCalledWith('dacha', {
-      type: 'watering',
+      type: 'feeding',
       performedDate: '2026-05-25',
       plantId: distantPlant.id,
     });

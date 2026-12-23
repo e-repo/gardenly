@@ -359,7 +359,7 @@ describe('MockGardenRepository', () => {
     const careRecords = await repository.getCareRecords('dacha');
 
     expect(careRecords.map((record) => record.id)).toEqual([
-      'dacha-inspection-2026-05-10',
+      'dacha-pruning-2026-05-10',
       'dacha-treatment-2026-04-20',
       'dacha-manual-treatment-2026-04-05',
     ]);

@@ -7,7 +7,7 @@ test('confirms ordinary task completion, shows timer snackbar and opens history 
 }) => {
   await page.clock.setFixedTime(now);
   await page.goto('/tasks?plotId=home');
-  const title = 'Осмотреть места для будущих посадок';
+  const title = 'Подкормить грядки для будущих посадок';
   const home = page.getByRole('button', { name: 'Дом', exact: true });
   const dacha = page.getByRole('button', { name: 'Дача', exact: true });
   await expect(home).toHaveCSS('background-color', 'rgb(0, 150, 136)');
@@ -18,14 +18,14 @@ test('confirms ordinary task completion, shows timer snackbar and opens history 
   await home.click();
 
   const plan = page.getByRole('region', { name: 'Задачи на май' });
-  await plan.getByRole('button', { name: /Ожидают погоды/ }).click();
+  await plan.getByRole('button', { name: /В любую погоду/ }).click();
   const row = plan.getByRole('listitem').filter({ hasText: title });
   await expect(row.getByRole('checkbox')).toHaveCount(0);
   await row.getByRole('link').getByText('08.05', { exact: true }).click();
-  await expect(page).toHaveURL(/\/tasks\/system-inspect-beds$/);
+  await expect(page).toHaveURL(/\/tasks\/system-feed-beds$/);
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
   await expect(
-    page.getByText('Проверьте освещённость', { exact: false }),
+    page.getByText('Равномерно внесите органическую', { exact: false }),
   ).toBeVisible();
   const actions = page.getByRole('group', { name: 'Действия экрана' });
   const background = await page

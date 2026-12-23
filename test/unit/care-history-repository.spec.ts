@@ -27,7 +27,7 @@ describe('Manual care records', () => {
     });
     expect(await repo.getCareRecords('home')).toEqual([second, first]);
     const updated = await repo.updateCareRecord(first.id, {
-      type: 'watering',
+      type: 'pruning',
       performedDate: '2025-03-03',
     });
     expect(updated).toMatchObject({
@@ -48,6 +48,8 @@ describe('Manual care records', () => {
     { performedDate: '2025-02-29' },
     { performedDate: '2999-01-01' },
     { plantId: 'apple-antonovka' },
+    { type: 'watering' as ManualCareInput['type'] },
+    { type: 'inspection' as ManualCareInput['type'] },
     { type: 'unknown' as ManualCareInput['type'] },
   ])('rejects invalid changes atomically %o', async (invalid) => {
     const repo = new MockGardenRepository();
@@ -65,15 +67,45 @@ describe('Manual care records', () => {
 
   it('protects task records, legacy records and unknown plots', async () => {
     const repo = new MockGardenRepository();
-    const { recordId } = await repo.completeTask('system-inspect-apples', {
+    const { recordId } = await repo.completeTask('system-prune-apples', {
       performedAt: '2025-03-01T10:00:00Z',
     });
     const original = await repo.getCareRecords('dacha');
     await expect(repo.createCareRecord('missing', input)).rejects.toThrow();
-    for (const id of [recordId, 'dacha-inspection-2026-05-10', 'missing']) {
+    for (const id of [recordId, 'dacha-pruning-2026-05-10', 'missing']) {
       await expect(repo.updateCareRecord(id, input)).rejects.toThrow();
     }
     expect(await repo.getCareRecords('dacha')).toEqual(original);
+  });
+
+  it('excludes removed work types from initial mock care records and tasks', async () => {
+    const now = new Date('2026-05-05T06:00:00Z');
+    const repo = new MockGardenRepository(now);
+    const plots = await repo.getPlots();
+    const removedTypes = new Set<string>(['watering', 'inspection']);
+    for (const plot of plots) {
+      const records = await repo.getCareRecords(plot.id);
+      expect(records.some((record) => removedTypes.has(record.type))).toBe(
+        false,
+      );
+      for (const group of [
+        'weather-open',
+        'weather-waiting',
+        'any-weather',
+      ] as const) {
+        let pageToken: string | undefined;
+        do {
+          const page = await repo.getMonthlyTasks(plot.id, '2026-05', {
+            group,
+            pageToken,
+          });
+          expect(page.tasks.some((task) => removedTypes.has(task.type))).toBe(
+            false,
+          );
+          pageToken = page.nextPageToken;
+        } while (pageToken);
+      }
+    }
   });
 
   it('can retain a deleted plant link but cannot create a new link to it', async () => {

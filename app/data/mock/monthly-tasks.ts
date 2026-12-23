@@ -30,17 +30,11 @@ const dachaDemoTasks = Array.from({ length: 105 }, (_, index): TaskTemplate => {
 const templatesByPlot: Record<string, TaskTemplate[] | undefined> = {
   dacha: [
     {
-      id: 'system-inspect-apples',
+      id: 'system-prune-apples',
       day: '05',
-      title: 'Осмотреть яблони',
-      type: 'inspection',
+      title: 'Обрезать сухие ветви яблони',
+      type: 'pruning',
       plantId: 'apple-antonovka',
-    },
-    {
-      id: 'system-inspect-roses',
-      day: '12',
-      title: 'Проверить состояние роз',
-      type: 'inspection',
     },
     {
       id: 'system-prune-currants',
@@ -65,10 +59,10 @@ const templatesByPlot: Record<string, TaskTemplate[] | undefined> = {
   ],
   home: [
     {
-      id: 'system-inspect-beds',
+      id: 'system-feed-beds',
       day: '08',
-      title: 'Осмотреть места для будущих посадок',
-      type: 'inspection',
+      title: 'Подкормить грядки для будущих посадок',
+      type: 'feeding',
     },
   ],
 };

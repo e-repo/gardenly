@@ -46,7 +46,7 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   await expect(dacha).toHaveAttribute('aria-pressed', 'true');
   await plan.getByRole('button', { name: /Подходящее время/ }).click();
   await expect(
-    page.getByText('Осмотреть яблони', { exact: true }),
+    page.getByText('Первичная обработка груш', { exact: true }),
   ).toBeVisible();
   await page.evaluate(async () => {
     const repository =
@@ -69,9 +69,8 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   await expect(home).toHaveAttribute('aria-pressed', 'true');
   await plan.getByRole('button', { name: /В любую погоду/ }).click();
   await expect(plan.getByRole('listitem')).toHaveCount(100);
-  await plan.getByRole('button', { name: /Ожидают погоды/ }).click();
   await expect(
-    plan.getByText('Осмотреть места для будущих посадок'),
+    plan.getByText('Подкормить грядки для будущих посадок'),
   ).toBeVisible();
   const addTask = plan.getByRole('button', { name: 'Добавить задачу' });
   await expect(addTask).toBeInViewport();
@@ -117,7 +116,7 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   await expect(plan.getByText('04.05', { exact: true })).toBeVisible();
   await dacha.click();
   await expect(
-    plan.getByText('Осмотреть яблони', { exact: true }),
+    plan.getByText('Первичная обработка груш', { exact: true }),
   ).toBeVisible();
   await expect(
     plan.getByText('Подготовить опоры', { exact: true }),
@@ -283,10 +282,10 @@ test('loads the remaining tasks in a group on scroll and retries a failed page a
   await expect(tasks).toHaveCount(100);
   await plan.getByRole('button', { name: 'Повторить', exact: true }).click();
 
-  await expect(tasks).toHaveCount(106);
+  await expect(tasks).toHaveCount(107);
   await expect(plan.getByRole('alert')).toHaveCount(0);
   const rows = await tasks.allTextContents();
-  expect(new Set(rows).size).toBe(106);
+  expect(new Set(rows).size).toBe(107);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -330,13 +329,13 @@ test.describe('Monthly plan viewed from another time zone', () => {
     ).toBeVisible();
     await plan.getByRole('button', { name: /Подходящее время/ }).click();
     await expect(
-      plan.getByText('Осмотреть яблони', { exact: true }),
+      plan.getByText('Первичная обработка груш', { exact: true }),
     ).toBeVisible();
 
     await page.clock.setFixedTime(new Date('2026-05-01T12:00:00Z'));
     await page.reload();
     await expect(
-      plan.getByText('Осмотреть яблони', { exact: true }),
+      plan.getByText('Первичная обработка груш', { exact: true }),
     ).toBeVisible();
     await expect(
       plan.getByText('Местная дата — 1 мая', { exact: true }),
@@ -358,9 +357,9 @@ test('starts with collapsed weather groups, remembers expanded state across navi
   await expect(openGroup).toHaveAttribute('aria-expanded', 'false');
   await expect(waitingGroup).toHaveAttribute('aria-expanded', 'false');
   await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
-  await expect(openGroup).toContainText('3');
+  await expect(openGroup).toContainText('1');
   await expect(waitingGroup).toContainText('1');
-  await expect(anyGroup).toContainText('106');
+  await expect(anyGroup).toContainText('107');
   await expect(openGroup).toHaveCSS(
     'background-color',
     'rgba(255, 171, 145, 0.25)',
@@ -374,9 +373,9 @@ test('starts with collapsed weather groups, remembers expanded state across navi
   await expect(waitingGroup).toHaveAttribute('aria-expanded', 'false');
   await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
   const links = plan.getByRole('link');
-  await expect(links).toHaveCount(3);
-  await expect(links.nth(2)).toContainText('Первичная обработка груш');
-  await expect(links.nth(2)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(links).toHaveCount(1);
+  await expect(links.first()).toContainText('Первичная обработка груш');
+  await expect(links.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
   await waitingGroup.tap();
   await expect(waitingGroup).toHaveAttribute('aria-expanded', 'true');
@@ -402,7 +401,7 @@ test('starts with collapsed weather groups, remembers expanded state across navi
   await expect(waitingGroup).toHaveAttribute('aria-expanded', 'true');
   await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
 
-  await links.nth(2).tap();
+  await links.first().tap();
   await expect(page.getByText(/Для учебного препарата «Демо-А»/)).toBeVisible();
   await expect(
     page.getByText(/1 мая.*00:00.*03:00.*по времени участка/),
@@ -417,7 +416,7 @@ test('starts with collapsed weather groups, remembers expanded state across navi
   await dialog.getByLabel('Название', { exact: true }).fill('Починить калитку');
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).tap();
   await expect(anyGroup).toHaveAttribute('aria-expanded', 'true');
-  await expect(anyGroup).toContainText('107');
+  await expect(anyGroup).toContainText('108');
   await expect(
     plan.getByText('Починить калитку', { exact: true }),
   ).toBeVisible();
@@ -453,8 +452,8 @@ test('keeps all three groups and retries an unavailable forecast at 390 px', asy
         recommendationStatus: 'unavailable',
         groups: [
           { group: 'weather-open', count: 0 },
-          { group: 'weather-waiting', count: 4 },
-          { group: 'any-weather', count: 106 },
+          { group: 'weather-waiting', count: 2 },
+          { group: 'any-weather', count: 107 },
         ],
       };
     };
@@ -468,7 +467,7 @@ test('keeps all three groups and retries an unavailable forecast at 390 px', asy
   await plan.getByRole('button', { name: /В любую погоду/ }).tap();
   await expect(plan.getByRole('listitem')).toHaveCount(100);
   await page.getByRole('button', { name: 'Повторить', exact: true }).tap();
-  await expect(openGroup).toContainText('3');
+  await expect(openGroup).toContainText('1');
   await expect(openGroup).toHaveCSS(
     'background-color',
     'rgba(255, 171, 145, 0.25)',

@@ -32,9 +32,9 @@ describe('Weather recommendations', () => {
     const dachaSummary = await repo.getMonthlyPlanSummary('dacha', month);
     expect(dachaSummary.recommendationStatus).toBe('available');
     expect(dachaSummary.groups).toEqual([
-      { group: 'weather-open', count: 3 },
+      { group: 'weather-open', count: 1 },
       { group: 'weather-waiting', count: 1 },
-      { group: 'any-weather', count: 106 },
+      { group: 'any-weather', count: 107 },
     ]);
     expect(
       (await repo.getTask('system-first-treatment'))?.weatherWindow,
@@ -48,8 +48,8 @@ describe('Weather recommendations', () => {
     expect(homeSummary.recommendationStatus).toBe('none');
     expect(homeSummary.groups).toEqual([
       { group: 'weather-open', count: 0 },
-      { group: 'weather-waiting', count: 1 },
-      { group: 'any-weather', count: 0 },
+      { group: 'weather-waiting', count: 0 },
+      { group: 'any-weather', count: 1 },
     ]);
     expect(
       (await repo.getMonthlyPlanSummary('unknown', month)).recommendationStatus,
@@ -62,8 +62,8 @@ describe('Weather recommendations', () => {
     expect(brokenSummary.recommendationStatus).toBe('unavailable');
     expect(brokenSummary.groups).toEqual([
       { group: 'weather-open', count: 0 },
-      { group: 'weather-waiting', count: 4 },
-      { group: 'any-weather', count: 106 },
+      { group: 'weather-waiting', count: 2 },
+      { group: 'any-weather', count: 107 },
     ]);
     const openPage = await broken.getMonthlyTasks('dacha', month, {
       group: 'weather-open',
@@ -72,7 +72,7 @@ describe('Weather recommendations', () => {
     const waitingPage = await broken.getMonthlyTasks('dacha', month, {
       group: 'weather-waiting',
     });
-    expect(waitingPage.tasks).toHaveLength(4);
+    expect(waitingPage.tasks).toHaveLength(2);
 
     vi.setSystemTime(new Date('2026-05-07T21:00:00Z'));
     expect(
@@ -81,51 +81,60 @@ describe('Weather recommendations', () => {
   });
 
   it.each([
-    ['before', '2026-05-01T09:59:59Z', false, false],
-    ['start', start, true, true],
-    ['exact drying time', '2026-05-01T12:00:00Z', true, true],
-    ['short dry interval', '2026-05-01T12:00:01Z', true, false],
-    ['end', end, false, false],
-  ] as const)(
-    'evaluates the %s boundary',
-    async (_label, time, inspect, treat) => {
-      const now = new Date(time);
-      vi.setSystemTime(now);
-      const repo = new MockGardenRepository(now, () => [dry]);
-      const openTasks = (
-        await repo.getMonthlyTasks('dacha', month, { group: 'weather-open' })
-      ).tasks;
-      const waitingTasks = (
-        await repo.getMonthlyTasks('dacha', month, { group: 'weather-waiting' })
-      ).tasks;
-      const all = [...openTasks, ...waitingTasks];
-      for (const [id, open] of [
-        ['system-inspect-apples', inspect],
-        ['system-first-treatment', treat],
-        ['system-treat-apples', false],
-      ] as const) {
-        expect(all.find((task) => task.id === id)?.weatherGroup).toBe(
-          open ? 'weather-open' : 'weather-waiting',
-        );
-        expect(Boolean((await repo.getTask(id))?.weatherWindow)).toBe(open);
-      }
-      await repo.completeTask('system-inspect-apples', { performedAt: time });
-      expect(
-        (await repo.getTask('system-inspect-apples'))?.weatherWindow,
-      ).toBeUndefined();
-      const afterCompleteOpen = await repo.getMonthlyTasks('dacha', month, {
-        group: 'weather-open',
-      });
-      const afterCompleteWaiting = await repo.getMonthlyTasks('dacha', month, {
-        group: 'weather-waiting',
-      });
-      expect(
-        [...afterCompleteOpen.tasks, ...afterCompleteWaiting.tasks].some(
-          (task) => task.id === 'system-inspect-apples',
-        ),
-      ).toBe(false);
-    },
-  );
+    ['before', '2026-05-01T09:59:59Z', false],
+    ['start', start, true],
+    ['exact drying time', '2026-05-01T12:00:00Z', true],
+    ['short dry interval', '2026-05-01T12:00:01Z', false],
+    ['end', end, false],
+  ] as const)('evaluates the %s boundary', async (_label, time, treat) => {
+    const now = new Date(time);
+    vi.setSystemTime(now);
+    const repo = new MockGardenRepository(now, () => [dry]);
+    const openTasks = (
+      await repo.getMonthlyTasks('dacha', month, { group: 'weather-open' })
+    ).tasks;
+    const waitingTasks = (
+      await repo.getMonthlyTasks('dacha', month, { group: 'weather-waiting' })
+    ).tasks;
+    const anyTasks = (
+      await repo.getMonthlyTasks('dacha', month, { group: 'any-weather' })
+    ).tasks;
+    const all = [...openTasks, ...waitingTasks];
+    for (const [id, open] of [
+      ['system-first-treatment', treat],
+      ['system-treat-apples', false],
+    ] as const) {
+      expect(all.find((task) => task.id === id)?.weatherGroup).toBe(
+        open ? 'weather-open' : 'weather-waiting',
+      );
+      expect(Boolean((await repo.getTask(id))?.weatherWindow)).toBe(open);
+    }
+    expect(
+      anyTasks.find((task) => task.id === 'system-prune-apples')?.weatherGroup,
+    ).toBe('any-weather');
+    expect(
+      (await repo.getTask('system-prune-apples'))?.weatherWindow,
+    ).toBeUndefined();
+    await repo.completeTask('system-first-treatment', {
+      performedAt: time,
+      productName: 'Демо-А',
+      dosage: '2 мл',
+    });
+    expect(
+      (await repo.getTask('system-first-treatment'))?.weatherWindow,
+    ).toBeUndefined();
+    const afterCompleteOpen = await repo.getMonthlyTasks('dacha', month, {
+      group: 'weather-open',
+    });
+    const afterCompleteWaiting = await repo.getMonthlyTasks('dacha', month, {
+      group: 'weather-waiting',
+    });
+    expect(
+      [...afterCompleteOpen.tasks, ...afterCompleteWaiting.tasks].some(
+        (task) => task.id === 'system-first-treatment',
+      ),
+    ).toBe(false);
+  });
 
   it.each([
     { precipitationMm: undefined },
@@ -145,17 +154,32 @@ describe('Weather recommendations', () => {
   });
 
   it('clips the usable time at the local month boundary', async () => {
-    const now = new Date('2026-05-31T20:00:00Z');
-    vi.setSystemTime(now);
-    const repo = new MockGardenRepository(now, () => [
-      { ...dry, start: '2026-05-31T18:00:00Z', end: '2026-06-01T10:00:00Z' },
+    const windowCrossingMonth = {
+      ...dry,
+      start: '2026-05-31T17:00:00Z',
+      end: '2026-06-01T10:00:00Z',
+    };
+    const earlyNow = new Date('2026-05-31T17:00:00Z');
+    vi.setSystemTime(earlyNow);
+    const earlyRepo = new MockGardenRepository(earlyNow, () => [
+      windowCrossingMonth,
     ]);
     expect(
-      (await repo.getTask('system-first-treatment'))?.weatherWindow,
-    ).toBeUndefined();
+      (await earlyRepo.getTask('system-first-treatment'))?.weatherWindow,
+    ).toEqual({
+      start: '2026-05-31T17:00:00Z',
+      end: '2026-05-31T19:00:00Z',
+      reason: 'initialTreatment',
+    });
+
+    const lateNow = new Date('2026-05-31T20:00:00Z');
+    vi.setSystemTime(lateNow);
+    const lateRepo = new MockGardenRepository(lateNow, () => [
+      windowCrossingMonth,
+    ]);
     expect(
-      (await repo.getTask('system-inspect-apples'))?.weatherWindow?.end,
-    ).toBe('2026-05-31T21:00:00Z');
+      (await lateRepo.getTask('system-first-treatment'))?.weatherWindow,
+    ).toBeUndefined();
   });
 
   it('paginates 130 tasks in weather-open and keeps a stable snapshot as the forecast changes', async () => {
@@ -165,10 +189,10 @@ describe('Weather recommendations', () => {
       (_, i) =>
         ({
           id: String(i).padStart(3, '0'),
-          title: 'Inspect trees',
+          title: 'Treat trees',
           date: '2026-05-27',
           source: 'system',
-          type: 'inspection',
+          type: 'treatment',
           status: 'open',
           plotId: 'dacha',
         }) as const,
@@ -237,12 +261,10 @@ describe('Weather recommendations', () => {
       evaluateForecast(missingCurrentIndicators, currentNow, monthEnd),
     ).toEqual({
       available: false,
-      inspection: undefined,
       initialTreatment: undefined,
     });
     expect(evaluateForecast(gapBeforeFuture, currentNow, monthEnd)).toEqual({
       available: false,
-      inspection: undefined,
       initialTreatment: undefined,
     });
 
@@ -256,8 +278,8 @@ describe('Weather recommendations', () => {
       expect(summary.recommendationStatus).toBe('unavailable');
       expect(summary.groups).toEqual([
         { group: 'weather-open', count: 0 },
-        { group: 'weather-waiting', count: 4 },
-        { group: 'any-weather', count: 106 },
+        { group: 'weather-waiting', count: 2 },
+        { group: 'any-weather', count: 107 },
       ]);
     }
   });

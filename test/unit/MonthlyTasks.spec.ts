@@ -190,9 +190,9 @@ describe('Monthly tasks', () => {
         expect.stringContaining('В любую погоду'),
       ],
     );
-    expect(openHeader.text()).toContain('3');
+    expect(openHeader.text()).toContain('1');
     expect(waitingHeader.text()).toContain('1');
-    expect(anyHeader.text()).toContain('106');
+    expect(anyHeader.text()).toContain('107');
     expect(openHeader.attributes('aria-expanded')).toBe('false');
     expect(waitingHeader.attributes('aria-expanded')).toBe('false');
     expect(anyHeader.attributes('aria-expanded')).toBe('false');
@@ -202,7 +202,7 @@ describe('Monthly tasks', () => {
     );
     expect(anyHeader.classes('monthly-plan__group-title--accent')).toBe(false);
     expect(getPage).not.toHaveBeenCalled();
-    expect(wrapper.text()).not.toContain('Осмотреть яблони');
+    expect(wrapper.text()).not.toContain('Первичная обработка груш');
     expect(wrapper.text()).not.toContain('Обработка яблони');
 
     await openHeader.trigger('click');
@@ -216,7 +216,7 @@ describe('Monthly tasks', () => {
     expect(getPage).toHaveBeenCalledExactlyOnceWith('dacha', '2026-05', {
       group: 'weather-open',
     });
-    expect(wrapper.text()).toContain('Осмотреть яблони');
+    expect(wrapper.text()).toContain('Первичная обработка груш');
 
     await waitingHeader.trigger('click');
     await flushPromises();
@@ -234,7 +234,7 @@ describe('Monthly tasks', () => {
     expect(waitingHeader.attributes('aria-expanded')).toBe('true');
     expect(anyHeader.attributes('aria-expanded')).toBe('false');
     expect(wrapper.get(progressIndicator).attributes('aria-valuetext')).toBe(
-      'Выполнено 0 из 110',
+      'Выполнено 0 из 109',
     );
 
     wrapper.unmount();
@@ -317,42 +317,42 @@ describe('Monthly tasks', () => {
   it('confirms ordinary task completion, shows timer snackbar with close and history link, and cancels safely', async () => {
     const repository = new MockGardenRepository(now);
     const wrapper = await mountTasks(repository, 'dacha');
-    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await groupButton(wrapper, 'В любую погоду').trigger('click');
     await flushPromises();
-    expect(
-      wrapper.find('a[href="/tasks/system-inspect-apples"]').exists(),
-    ).toBe(true);
-    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('3');
+    expect(wrapper.find('a[href="/tasks/system-prune-apples"]').exists()).toBe(
+      true,
+    );
+    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('107');
 
-    await wrapper.vm.$router.push('/tasks/system-inspect-apples');
+    await wrapper.vm.$router.push('/tasks/system-prune-apples');
     await flushPromises();
     const initialHistory = await repository.getCareRecords('dacha');
 
     let dialog = await openCompleteConfirmation(wrapper);
     expect(dialog.text()).toContain('Отметить задачу выполненной?');
     expect(dialog.text()).toContain(
-      'Задача «Осмотреть яблони» будет отмечена выполненной и перенесена в историю ухода.',
+      'Задача «Обрезать сухие ветви яблони» будет отмечена выполненной и перенесена в историю ухода.',
     );
     await dialogButton(dialog, 'Отмена').trigger('click');
     await flushPromises();
     expect(new DOMWrapper(document.body).find('[role="dialog"]').exists()).toBe(
       false,
     );
-    expect(
-      wrapper.find('a[href="/tasks/system-inspect-apples"]').exists(),
-    ).toBe(true);
+    expect(wrapper.find('a[href="/tasks/system-prune-apples"]').exists()).toBe(
+      true,
+    );
     expect(await repository.getCareRecords('dacha')).toEqual(initialHistory);
 
     dialog = await openCompleteConfirmation(wrapper);
     await dialogButton(dialog, 'Подтвердить').trigger('click');
     await flushPromises();
 
-    expect(
-      wrapper.find('a[href="/tasks/system-inspect-apples"]').exists(),
-    ).toBe(false);
-    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('2');
+    expect(wrapper.find('a[href="/tasks/system-prune-apples"]').exists()).toBe(
+      false,
+    );
+    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('106');
     expect(wrapper.get(progressIndicator).attributes('aria-valuetext')).toBe(
-      'Выполнено 1 из 110',
+      'Выполнено 1 из 109',
     );
     expect(wrapper.getComponent(TaskDetails).text()).not.toContain(
       'Подходящее время',
@@ -396,16 +396,16 @@ describe('Monthly tasks', () => {
     await groupButton(wrapper, 'Подходящее время').trigger('click');
     await groupButton(wrapper, 'В любую погоду').trigger('click');
     await flushPromises();
-    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(103);
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(101);
     expect(wrapper.text()).not.toContain(late.title);
     const progress = wrapper.get(progressIndicator);
-    expect(progress.attributes('aria-valuetext')).toBe('Выполнено 1 из 111');
+    expect(progress.attributes('aria-valuetext')).toBe('Выполнено 1 из 110');
     expect(
       wrapper
         .getComponent(MonthlyProgress)
         .getComponent(VProgressLinear)
         .props('chunkCount'),
-    ).toBe(111);
+    ).toBe(110);
     expect(wrapper.text()).toMatch(/0,9\s*%/);
   });
 
@@ -553,20 +553,20 @@ describe('Monthly tasks', () => {
       });
     const readSummary = vi.spyOn(repository, 'getMonthlyPlanSummary');
     const wrapper = await mountTasks(repository, 'home');
-    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await groupButton(wrapper, 'В любую погоду').trigger('click');
     await flushPromises();
 
-    expect(wrapper.find('a[href="/tasks/system-inspect-beds"]').exists()).toBe(
+    expect(wrapper.find('a[href="/tasks/system-feed-beds"]').exists()).toBe(
       true,
     );
-    await wrapper.vm.$router.push('/tasks/system-inspect-beds');
+    await wrapper.vm.$router.push('/tasks/system-feed-beds');
     await flushPromises();
     const dialog = await openCompleteConfirmation(wrapper);
     const confirmButton = dialogButton(dialog, 'Подтвердить');
     confirmButton.element.click();
     confirmButton.element.click();
     await flushPromises();
-    expect(save).toHaveBeenCalledExactlyOnceWith('system-inspect-beds', {
+    expect(save).toHaveBeenCalledExactlyOnceWith('system-feed-beds', {
       performedAt: '2026-04-30T21:00:00Z',
     });
     expect(confirmButton.element.disabled).toBe(true);
@@ -581,7 +581,7 @@ describe('Monthly tasks', () => {
     expect(new DOMWrapper(document.body).find('[role="dialog"]').exists()).toBe(
       false,
     );
-    expect(wrapper.find('a[href="/tasks/system-inspect-beds"]').exists()).toBe(
+    expect(wrapper.find('a[href="/tasks/system-feed-beds"]').exists()).toBe(
       false,
     );
     expect(wrapper.get(progressIndicator).attributes('aria-valuenow')).toBe(
@@ -610,7 +610,7 @@ describe('Monthly tasks', () => {
     vi.spyOn(repository, 'getMonthlyPlanSummary').mockReturnValueOnce(
       lateRead.promise,
     );
-    await wrapper.vm.$router.push('/tasks/system-inspect-apples');
+    await wrapper.vm.$router.push('/tasks/system-prune-apples');
     await flushPromises();
     let dialog = await openCompleteConfirmation(wrapper);
     await dialogButton(dialog, 'Подтвердить').trigger('click');
@@ -621,7 +621,7 @@ describe('Monthly tasks', () => {
       '2026-05',
     );
 
-    await wrapper.vm.$router.push('/tasks/system-inspect-roses');
+    await wrapper.vm.$router.push('/tasks/system-prune-currants');
     await flushPromises();
     dialog = await openCompleteConfirmation(wrapper);
     await dialogButton(dialog, 'Подтвердить').trigger('click');
@@ -643,7 +643,7 @@ describe('Monthly tasks', () => {
     const readSummary = vi
       .spyOn(repository, 'getMonthlyPlanSummary')
       .mockRejectedValueOnce(new Error('Progress unavailable'));
-    await wrapper.vm.$router.push('/tasks/system-inspect-apples');
+    await wrapper.vm.$router.push('/tasks/system-prune-apples');
     await flushPromises();
     const dialog = await openCompleteConfirmation(wrapper);
     await dialogButton(dialog, 'Подтвердить').trigger('click');
@@ -652,7 +652,7 @@ describe('Monthly tasks', () => {
     expect(wrapper.find(progressIndicator).exists()).toBe(false);
     const alert = wrapper.get('section [role="alert"]');
     expect(alert.text()).toBe('Не удалось обновить месячный план.');
-    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(103);
+    expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(101);
     const retry = wrapper
       .findAll('section button')
       .find((button) => button.text() === 'Повторить');
@@ -662,7 +662,7 @@ describe('Monthly tasks', () => {
 
     expect(readSummary).toHaveBeenLastCalledWith('dacha', '2026-05');
     expect(wrapper.get(progressIndicator).attributes('aria-valuetext')).toBe(
-      'Выполнено 1 из 110',
+      'Выполнено 1 из 109',
     );
     expect(wrapper.find('.monthly-plan__pagination').exists()).toBe(true);
   });
@@ -673,9 +673,9 @@ describe('Monthly tasks', () => {
       .spyOn(repository, 'completeTask')
       .mockRejectedValueOnce(new Error('Offline'));
     const wrapper = await mountTasks(repository, 'home');
-    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await groupButton(wrapper, 'В любую погоду').trigger('click');
     await flushPromises();
-    await wrapper.vm.$router.push('/tasks/system-inspect-beds');
+    await wrapper.vm.$router.push('/tasks/system-feed-beds');
     await flushPromises();
     const dialog = await openCompleteConfirmation(wrapper);
     const confirmButton = dialogButton(dialog, 'Подтвердить');
@@ -685,7 +685,7 @@ describe('Monthly tasks', () => {
     expect(body.get('[role="alert"]').text()).toContain(
       'Не удалось отметить задачу выполненной',
     );
-    expect(wrapper.find('a[href="/tasks/system-inspect-beds"]').exists()).toBe(
+    expect(wrapper.find('a[href="/tasks/system-feed-beds"]').exists()).toBe(
       true,
     );
     expect(confirmButton.element.disabled).toBe(false);
@@ -693,20 +693,20 @@ describe('Monthly tasks', () => {
     await flushPromises();
     expect(save).toHaveBeenCalledTimes(2);
     expect(body.find('[role="dialog"]').exists()).toBe(false);
-    expect(wrapper.find('a[href="/tasks/system-inspect-beds"]').exists()).toBe(
+    expect(wrapper.find('a[href="/tasks/system-feed-beds"]').exists()).toBe(
       false,
     );
   });
 
   it('shows a linked plant below the task title in the plan and in the details header', async () => {
     const wrapper = await mountTasks(new MockGardenRepository(now), 'dacha');
-    await groupButton(wrapper, 'Подходящее время').trigger('click');
+    await groupButton(wrapper, 'В любую погоду').trigger('click');
     await flushPromises();
     const link = wrapper.get<HTMLAnchorElement>(
-      'a[href="/tasks/system-inspect-apples"]',
+      'a[href="/tasks/system-prune-apples"]',
     );
     expect(link.findAll('span.d-block').map((part) => part.text())).toEqual([
-      'Осмотреть яблони',
+      'Обрезать сухие ветви яблони',
       'Яблоня Антоновка · у забора',
     ]);
     await wrapper.vm.$router.push(link.element.pathname);
@@ -717,15 +717,14 @@ describe('Monthly tasks', () => {
     expect(details.text()).not.toContain('Моя задача');
     const header = details.get('header');
     expect(details.findAll('h1')).toHaveLength(1);
-    expect(header.get('h1').text()).toBe('Осмотреть яблони');
+    expect(header.get('h1').text()).toBe('Обрезать сухие ветви яблони');
     expect(header.get('p').text()).toBe('Дача · Яблоня Антоновка · у забора');
     expect(header.findAll('a, button')).toHaveLength(1);
     expect(details.get('section').attributes('aria-labelledby')).toBe(
       header.get('h1').attributes('id'),
     );
-    expect(details.get('section').text()).toContain('Осмотрите ствол');
-    expect(details.text()).toContain('Сейчас по прогнозу без осадков');
-    expect(details.text()).toContain('по времени участка');
+    expect(details.get('section').text()).toContain('Удалите сухие');
+    expect(details.text()).not.toContain('Подходящее время');
     expect(details.get('section').text()).not.toContain('Яблоня Антоновка');
     const back = header.get('a[href="/tasks?plotId=dacha"]');
     expect(back.attributes('aria-label')).toBe('К списку задач');
@@ -795,9 +794,9 @@ describe('Monthly tasks', () => {
       false,
     );
     expect(wrapper.find('input[role="combobox"]').exists()).toBe(false);
-    await groupButton(wrapper, 'Ожидают погоды').trigger('click');
+    await groupButton(wrapper, 'В любую погоду').trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('Осмотреть места для будущих посадок');
+    expect(wrapper.text()).toContain('Подкормить грядки для будущих посадок');
   });
 
   it('opens the requested plot and switches the location, weather and plan', async () => {
@@ -810,7 +809,7 @@ describe('Monthly tasks', () => {
     expect(wrapper.text()).toContain('+16 °C');
     expect(wrapper.text()).toContain('Задачи на май');
     expect(readSummary).toHaveBeenCalledExactlyOnceWith('home', '2026-05');
-    expect(wrapper.text()).not.toContain('Осмотреть яблони');
+    expect(wrapper.text()).not.toContain('Первичная обработка груш');
     await groupButton(wrapper, 'Подходящее время').trigger('click');
     await flushPromises();
 
@@ -824,8 +823,10 @@ describe('Monthly tasks', () => {
     expect(wrapper.get('button[aria-pressed="true"]').text()).toBe('Дача');
     expect(wrapper.text()).toContain('Новая Усмань');
     expect(wrapper.text()).toContain('+18 °C');
-    expect(wrapper.text()).toContain('Осмотреть яблони');
-    expect(wrapper.text()).not.toContain('Осмотреть места для будущих посадок');
+    expect(wrapper.text()).toContain('Первичная обработка груш');
+    expect(wrapper.text()).not.toContain(
+      'Подкормить грядки для будущих посадок',
+    );
   });
 
   it('lists every plot as a button and emits the chosen plot ID', async () => {
@@ -937,8 +938,8 @@ describe('Monthly tasks', () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain('Погода пока недоступна');
-    expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('1');
-    expect(wrapper.text()).not.toContain('Осмотреть яблони');
+    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('1');
+    expect(wrapper.text()).not.toContain('Первичная обработка груш');
     expect(wrapper.text()).not.toContain('99 °C');
   });
 
@@ -957,10 +958,10 @@ describe('Monthly tasks', () => {
     await flushPromises();
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
-    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('3');
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('1');
     await groupButton(wrapper, 'Подходящее время').trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('Осмотреть яблони');
+    expect(wrapper.text()).toContain('Первичная обработка груш');
   });
 
   it('opens on the plot day and limits selection to the plan month', async () => {
@@ -1041,18 +1042,19 @@ describe('Monthly tasks', () => {
     });
     expect(readSummary).toHaveBeenLastCalledWith('dacha', '2026-05');
     expect(wrapper.get(progressIndicator).attributes('aria-valuemax')).toBe(
-      '111',
+      '110',
     );
-    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('107');
+    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('108');
     expect(
       wrapper
         .findAll('section [role="listitem"]')
-        .slice(0, 2)
+        .slice(0, 3)
         .map((row) => [
           row.get('time').attributes('datetime'),
-          row.get('a .text-body-1').text(),
+          row.get('a span.d-block').text(),
         ]),
     ).toEqual([
+      ['2026-05-05', 'Обрезать сухие ветви яблони'],
       ['2026-05-10', 'Подготовить садовый инструмент'],
       ['2026-05-19', 'Санитарная обрезка смородины'],
     ]);
@@ -1076,7 +1078,7 @@ describe('Monthly tasks', () => {
 
     const rows = wrapper.findAll('section [role="listitem"]');
     expect(wrapper.findComponent(VInfiniteScroll).exists()).toBe(false);
-    expect(rows).toHaveLength(107);
+    expect(rows).toHaveLength(108);
     expect(
       rows.filter((row) => row.get('a span.d-block').text() === title),
     ).toHaveLength(1);
@@ -1103,11 +1105,11 @@ describe('Monthly tasks', () => {
     const openHeader = groupButton(wrapper, 'Подходящее время');
     expect(openHeader.text()).toContain('0');
     expect(openHeader.classes('monthly-plan__group-title--accent')).toBe(false);
-    expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('4');
-    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('106');
+    expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('2');
+    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('107');
     await groupButton(wrapper, 'Ожидают погоды').trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('Осмотреть яблони');
+    expect(wrapper.text()).toContain('Первичная обработка груш');
 
     intervals = [
       {
@@ -1128,7 +1130,7 @@ describe('Monthly tasks', () => {
     expect(wrapper.text()).not.toContain(
       'Прогноз для рекомендаций пока недоступен.',
     );
-    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('3');
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('1');
     expect(
       groupButton(wrapper, 'Подходящее время').classes(
         'monthly-plan__group-title--accent',
@@ -1140,7 +1142,7 @@ describe('Monthly tasks', () => {
     const repository = new MockGardenRepository(now);
     const wrapper = await mountTasks(repository, 'dacha');
 
-    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('3');
+    expect(groupButton(wrapper, 'Подходящее время').text()).toContain('1');
     expect(groupButton(wrapper, 'Ожидают погоды').text()).toContain('1');
     await groupButton(wrapper, 'Ожидают погоды').trigger('click');
     await flushPromises();
@@ -1188,7 +1190,7 @@ describe('Monthly tasks', () => {
     vi.setSystemTime(readyNow);
     const readyRepo = new MockGardenRepository(readyNow);
     const readyWrapper = await mountTasks(readyRepo, 'dacha');
-    expect(groupButton(readyWrapper, 'Подходящее время').text()).toContain('4');
+    expect(groupButton(readyWrapper, 'Подходящее время').text()).toContain('2');
     expect(groupButton(readyWrapper, 'Ожидают погоды').text()).toContain('0');
     await groupButton(readyWrapper, 'Подходящее время').trigger('click');
     await flushPromises();
@@ -1210,7 +1212,7 @@ describe('Monthly tasks', () => {
     });
     const brokenWrapper = await mountTasks(brokenRepo, 'dacha');
     expect(groupButton(brokenWrapper, 'Подходящее время').text()).toContain(
-      '3',
+      '1',
     );
     expect(groupButton(brokenWrapper, 'Ожидают погоды').text()).toContain('1');
     await brokenWrapper.vm.$router.push('/tasks/system-treat-apples');

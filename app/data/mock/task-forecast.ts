@@ -61,12 +61,8 @@ export function prepareForecast(issued: Date): ReadForecast {
   };
 }
 
-function isSuitable(
-  interval: ForecastInterval,
-  reason: TaskWeatherWindow['reason'],
-): boolean {
+function isSuitable(interval: ForecastInterval): boolean {
   if (interval.precipitationMm !== 0) return false;
-  if (reason === 'dryInspection') return true;
   const { temperatureC, windMs } = interval;
   return (
     temperatureC !== undefined &&
@@ -87,13 +83,12 @@ function collectSuitableSpans(
   intervals: readonly ForecastInterval[],
   startIndex: number,
   monthEnd: string,
-  reason: TaskWeatherWindow['reason'],
 ): TimeSpan[] {
   const spans: TimeSpan[] = [];
   let activeSpan: TimeSpan | undefined;
   for (const row of intervals.slice(startIndex)) {
     if (row.start >= monthEnd) break;
-    if (!isSuitable(row, reason)) {
+    if (!isSuitable(row)) {
       activeSpan = undefined;
       continue;
     }
@@ -165,12 +160,7 @@ export function evaluateRepeatTreatmentWindows(
 
   const minMs = minimumDryHours * HOUR_MS;
   const isAllowed = careInterval.status === 'allowed';
-  const spans = collectSuitableSpans(
-    intervals,
-    currentIndex,
-    monthEnd,
-    'repeatTreatment',
-  );
+  const spans = collectSuitableSpans(intervals, currentIndex, monthEnd);
 
   for (const span of spans) {
     const matched = matchSpanWindow(
@@ -193,28 +183,22 @@ export function evaluateForecast(
 ) {
   const index = intervals.findIndex((row) => row.start <= now && now < row.end);
   const current = intervals[index];
-  function windowFor(
-    reason: TaskWeatherWindow['reason'],
-  ): TaskWeatherWindow | undefined {
-    if (!current || !isSuitable(current, reason)) return;
+  function initialTreatmentWindow(): TaskWeatherWindow | undefined {
+    if (!current || !isSuitable(current)) return;
     let end = current.end;
     for (const next of intervals.slice(index + 1)) {
-      if (next.start !== end || !isSuitable(next, reason)) break;
+      if (next.start !== end || !isSuitable(next)) break;
       end = next.end;
     }
     if (end > monthEnd) end = monthEnd;
     // The demo product needs two dry hours after starting the work.
-    if (reason === 'initialTreatment') {
-      const lastStart = utcInstant(new Date(Date.parse(end) - 2 * HOUR_MS));
-      if (lastStart < now) return;
-      end = lastStart;
-    }
-    return { start: current.start, end, reason };
+    const lastStart = utcInstant(new Date(Date.parse(end) - 2 * HOUR_MS));
+    if (lastStart < now) return;
+    return { start: current.start, end: lastStart, reason: 'initialTreatment' };
   }
   return {
     available: current?.precipitationMm !== undefined,
-    inspection: windowFor('dryInspection'),
-    initialTreatment: windowFor('initialTreatment'),
+    initialTreatment: initialTreatmentWindow(),
   };
 }
 
@@ -224,9 +208,7 @@ export function taskWindow(
   month: string,
 ): TaskWeatherWindow | undefined {
   if (task.status !== 'open' || task.date.slice(0, 7) !== month) return;
-  if (task.type === 'inspection') return forecast.inspection;
-  if (task.type === 'treatment' && task.id === 'system-first-treatment')
-    return forecast.initialTreatment;
+  if (task.type === 'treatment') return forecast.initialTreatment;
 }
 
 export function taskWeatherGroup(
@@ -234,7 +216,7 @@ export function taskWeatherGroup(
   forecast: ReturnType<typeof evaluateForecast>,
   month: string,
 ): MonthlyTaskGroup {
-  if (task.type !== 'inspection' && task.type !== 'treatment') {
+  if (task.type !== 'treatment') {
     return 'any-weather';
   }
   return taskWindow(task, forecast, month) ? 'weather-open' : 'weather-waiting';
