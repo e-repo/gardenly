@@ -92,7 +92,6 @@ export interface Task {
   plotId: string;
   title: string;
   date: string;
-  source: 'system' | 'user';
   type: CareWorkType;
   status: 'open' | 'completed';
   plantId?: string;
@@ -142,12 +141,6 @@ export interface TaskCompletion {
   recordId: string;
 }
 
-export interface NewTaskInput {
-  plotId: string;
-  title: string;
-  date: string;
-}
-
 export const monthlyTaskGroups = [
   'weather-open',
   'weather-waiting',
@@ -188,21 +181,11 @@ export interface MonthlyTasksPageRequest {
   pageToken?: string;
 }
 
-export interface ManualCareInput {
-  performedDate: string;
-  productName?: string;
-  dosage?: string;
-  type: CareWorkType;
-  plantId?: string;
-}
-
 export interface CareRecord {
-  source?: 'manual' | 'task';
   id: string;
   plotId: string;
   plantId?: string;
   taskId?: string;
-  taskSource?: Task['source'];
   taskTitle?: string;
   type: CareWorkType;
   performedDate: string;
@@ -286,11 +269,8 @@ export interface GardenRepository {
     month: string,
     page: MonthlyTasksPageRequest,
   ): Promise<MonthlyTasksPage>;
-  createTask(input: NewTaskInput): Promise<Task>;
   getTask(id: string): Promise<TaskDetails | null>;
   completeTask(id: string, input: CompleteTaskInput): Promise<TaskCompletion>;
-  createCareRecord(plotId: string, input: ManualCareInput): Promise<CareRecord>;
-  updateCareRecord(id: string, input: ManualCareInput): Promise<CareRecord>;
   getCareRecordsPage(
     plotId: string,
     page?: CareRecordsPageRequest,

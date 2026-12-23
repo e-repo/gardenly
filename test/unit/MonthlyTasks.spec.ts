@@ -14,6 +14,7 @@ import { createVuetify } from 'vuetify';
 import { VApp, VInfiniteScroll, VProgressLinear } from 'vuetify/components';
 import { ru as vuetifyRu } from 'vuetify/locale';
 import { MockGardenRepository } from '~/data/mock-garden-repository';
+import { createSystemTaskExamples } from '~/data/mock/monthly-tasks';
 import type {
   GardenRepository,
   MonthlyPlanSummary,
@@ -110,14 +111,6 @@ function groupButton(
   return button;
 }
 
-async function openTaskForm(wrapper: Awaited<ReturnType<typeof mountTasks>>) {
-  await wrapper
-    .get('section button[aria-label="Добавить задачу"]')
-    .trigger('click');
-  await flushPromises();
-  return new DOMWrapper(document.body).get('[role="dialog"]');
-}
-
 async function openCompleteConfirmation(
   wrapper: Awaited<ReturnType<typeof mountTasks>>,
 ) {
@@ -153,12 +146,6 @@ async function openCalendar() {
   await body.get(dateInput).trigger('click');
   await flushPromises();
   return body.get('[role="dialog"][aria-label="Выбор даты"]');
-}
-
-async function selectDay(day: string) {
-  const calendar = await openCalendar();
-  await calendar.get(`button[aria-label*=" ${day}"]`).trigger('click');
-  await flushPromises();
 }
 
 enableAutoUnmount(afterEach);
@@ -202,6 +189,10 @@ describe('Monthly tasks', () => {
     );
     expect(anyHeader.classes('monthly-plan__group-title--accent')).toBe(false);
     expect(getPage).not.toHaveBeenCalled();
+    expect(wrapper.find('button[aria-label="Добавить задачу"]').exists()).toBe(
+      false,
+    );
+    expect(wrapper.text()).not.toContain('Моя задача');
     expect(wrapper.text()).not.toContain('Первичная обработка груш');
     expect(wrapper.text()).not.toContain('Обработка яблони');
 
@@ -381,11 +372,9 @@ describe('Monthly tasks', () => {
 
   it('shows progress for the whole month before loading remaining pages', async () => {
     const repository = new MockGardenRepository(now);
-    const late = await repository.createTask({
-      plotId: 'dacha',
-      title: 'Inspect the garden fence',
-      date: '2026-05-31',
-    });
+    const lateTaskId = 'system-dacha-demo-105';
+    const late = (await repository.getTask(lateTaskId))?.task;
+    if (!late) throw new Error('Expected late demonstration task');
     await repository.completeTask(late.id, {
       performedAt: '2026-05-31T08:00:00Z',
     });
@@ -399,17 +388,17 @@ describe('Monthly tasks', () => {
     expect(wrapper.findAll('section [role="listitem"]')).toHaveLength(101);
     expect(wrapper.text()).not.toContain(late.title);
     const progress = wrapper.get(progressIndicator);
-    expect(progress.attributes('aria-valuetext')).toBe('Выполнено 1 из 110');
+    expect(progress.attributes('aria-valuetext')).toBe('Выполнено 1 из 109');
     expect(
       wrapper
         .getComponent(MonthlyProgress)
         .getComponent(VProgressLinear)
         .props('chunkCount'),
-    ).toBe(110);
+    ).toBe(109);
     expect(wrapper.text()).toMatch(/0,9\s*%/);
   });
 
-  it('shows the empty month without a progress indicator or groups', async () => {
+  it('shows the empty month without a progress indicator, groups or add action', async () => {
     const repository = new MockGardenRepository(now);
     const home = await repository.getPlot('home');
     if (!home) throw new Error('Expected the home plot');
@@ -421,6 +410,9 @@ describe('Monthly tasks', () => {
 
     expect(wrapper.text()).toContain('На этот месяц работ пока нет.');
     expect(wrapper.find(progressIndicator).exists()).toBe(false);
+    expect(wrapper.find('button[aria-label="Добавить задачу"]').exists()).toBe(
+      false,
+    );
     expect(
       wrapper.findAll('section button.v-expansion-panel-title'),
     ).toHaveLength(0);
@@ -730,34 +722,30 @@ describe('Monthly tasks', () => {
     expect(back.attributes('aria-label')).toBe('К списку задач');
   });
 
-  it('shows a user task without an instruction and handles an unknown task', async () => {
+  it('shows a system task without an instruction and handles an unknown task', async () => {
     const repository = new MockGardenRepository(now);
-    const task = await repository.createTask({
-      title: 'My garden work',
-      plotId: 'home',
-      date: '2026-05-01',
-    });
-    const wrapper = await mountTasks(repository, 'home');
+    const taskId = 'system-prune-currants';
+    const wrapper = await mountTasks(repository, 'dacha');
     await groupButton(wrapper, 'В любую погоду').trigger('click');
     await flushPromises();
-    const link = wrapper.get<HTMLAnchorElement>(`a[href="/tasks/${task.id}"]`);
+    const link = wrapper.get<HTMLAnchorElement>(`a[href="/tasks/${taskId}"]`);
     expect(link.findAll('span.d-block').map((part) => part.text())).toEqual([
-      task.title,
+      'Санитарная обрезка смородины',
     ]);
     await wrapper.vm.$router.push(link.element.pathname);
     await flushPromises();
     const details = wrapper.getComponent(TaskDetails);
-    expect(link.text()).toContain('Моя задача');
-    expect(details.text()).toContain('Моя задача');
-    expect(details.get('h1').text()).toContain(task.title);
-    expect(details.get('header .text-body-2').text()).toBe('Дом');
+    expect(link.text()).not.toContain('Моя задача');
+    expect(details.text()).not.toContain('Моя задача');
+    expect(details.get('h1').text()).toBe('Санитарная обрезка смородины');
+    expect(details.get('header .text-body-2').text()).toBe('Дача');
     expect(details.text()).not.toContain('Инструкция');
     const dialog = await openCompleteConfirmation(wrapper);
     await dialogButton(dialog, 'Подтвердить').trigger('click');
     await flushPromises();
     const snackbar = new DOMWrapper(document.body).get('.v-snackbar');
-    expect(snackbar.text()).toContain('Моя задача');
-    expect(snackbar.get('a[href="/plots/home/history"]').text()).toBe(
+    expect(snackbar.text()).not.toContain('Моя задача');
+    expect(snackbar.get('a[href="/plots/dacha/history"]').text()).toBe(
       'историю ухода',
     );
 
@@ -964,127 +952,6 @@ describe('Monthly tasks', () => {
     expect(wrapper.text()).toContain('Первичная обработка груш');
   });
 
-  it('opens on the plot day and limits selection to the plan month', async () => {
-    const wrapper = await mountTasks(new MockGardenRepository(now), 'dacha');
-    const dialog = await openTaskForm(wrapper);
-    const date = dialog.get<HTMLInputElement>(dateInput);
-    expect(date.element.value).toBe('01.05.2026');
-    const calendar = await openCalendar();
-    expect(calendar.get('button[aria-pressed="true"]').text()).toBe('1');
-    expect(
-      calendar.findAll('button[aria-label*=" мая 2026"]:not([disabled])'),
-    ).toHaveLength(31);
-    expect(
-      calendar.get<HTMLButtonElement>('button[aria-label="Предыдущий месяц"]')
-        .element.disabled,
-    ).toBe(true);
-    expect(
-      calendar.get<HTMLButtonElement>('button[aria-label="Следующий месяц"]')
-        .element.disabled,
-    ).toBe(true);
-  });
-
-  it('checks the month and retains invalid fields for correction', async () => {
-    const repository = new MockGardenRepository(now);
-    const createTask = vi.spyOn(repository, 'createTask');
-    const wrapper = await mountTasks(repository, 'dacha');
-    const dialog = await openTaskForm(wrapper);
-    const title = dialog.get<HTMLInputElement>('input[type="text"]');
-    const date = dialog.get<HTMLInputElement>(dateInput);
-
-    expect(dialog.text()).toContain('Участок: Дача');
-    await title.setValue('   ');
-    setDateModel(wrapper, '2026-04-30');
-    await dialog.get('form').trigger('submit');
-
-    expect(dialog.text()).toContain('Введите название задачи.');
-    expect(dialog.text()).toContain('Выберите дату в текущем месячном плане.');
-    expect(title.element.value).toBe('   ');
-    expect(date.element.value).toBe('30.04.2026');
-    expect(createTask).not.toHaveBeenCalled();
-
-    setDateModel(wrapper, '');
-    await dialog.get('form').trigger('submit');
-    expect(dialog.text()).toContain('Укажите корректную дату.');
-  });
-
-  it('shows a global error, retries the draft and adds the user task to any-weather', async () => {
-    const repository = new MockGardenRepository(now);
-    const createTask = vi
-      .spyOn(repository, 'createTask')
-      .mockRejectedValueOnce(new Error('Save unavailable'));
-    const readSummary = vi.spyOn(repository, 'getMonthlyPlanSummary');
-    const wrapper = await mountTasks(repository, 'dacha');
-    const dialog = await openTaskForm(wrapper);
-    const title = dialog.get<HTMLInputElement>('input[type="text"]');
-    const date = dialog.get<HTMLInputElement>(dateInput);
-    await title.setValue('  Подготовить садовый инструмент  ');
-    await selectDay('10 мая 2026');
-
-    await dialog.get('form').trigger('submit');
-    await flushPromises();
-    const alerts = new DOMWrapper(document.body).findAll('[role="alert"]');
-    expect(alerts.map((alert) => alert.text())).toContain(
-      'Не удалось сохранить задачу. Попробуйте ещё раз.',
-    );
-    expect(title.element.value).toBe('  Подготовить садовый инструмент  ');
-    expect(date.element.value).toBe('10.05.2026');
-    expect(wrapper.text()).not.toContain('Подготовить садовый инструмент');
-    expect(readSummary).toHaveBeenCalledTimes(1);
-
-    await dialog.get('form').trigger('submit');
-    await flushPromises();
-    expect(createTask).toHaveBeenCalledTimes(2);
-    expect(createTask).toHaveBeenLastCalledWith({
-      plotId: 'dacha',
-      title: 'Подготовить садовый инструмент',
-      date: '2026-05-10',
-    });
-    expect(readSummary).toHaveBeenLastCalledWith('dacha', '2026-05');
-    expect(wrapper.get(progressIndicator).attributes('aria-valuemax')).toBe(
-      '110',
-    );
-    expect(groupButton(wrapper, 'В любую погоду').text()).toContain('108');
-    expect(
-      wrapper
-        .findAll('section [role="listitem"]')
-        .slice(0, 3)
-        .map((row) => [
-          row.get('time').attributes('datetime'),
-          row.get('a span.d-block').text(),
-        ]),
-    ).toEqual([
-      ['2026-05-05', 'Обрезать сухие ветви яблони'],
-      ['2026-05-10', 'Подготовить садовый инструмент'],
-      ['2026-05-19', 'Санитарная обрезка смородины'],
-    ]);
-    await wrapper.setProps({ requestedPlotId: 'home' });
-    await flushPromises();
-    expect(wrapper.text()).not.toContain('Подготовить садовый инструмент');
-    await wrapper.setProps({ requestedPlotId: 'dacha' });
-    await flushPromises();
-    expect(wrapper.text()).toContain('Подготовить садовый инструмент');
-  });
-
-  it('shows a newly added task beyond the first page of any-weather once', async () => {
-    const repository = new MockGardenRepository(now);
-    const wrapper = await mountTasks(repository, 'dacha');
-    const dialog = await openTaskForm(wrapper);
-    const title = 'Собрать опавшие листья';
-    await dialog.get('input[type="text"]').setValue(title);
-    await selectDay('29 мая 2026');
-    await dialog.get('form').trigger('submit');
-    await flushPromises();
-
-    const rows = wrapper.findAll('section [role="listitem"]');
-    expect(wrapper.findComponent(VInfiniteScroll).exists()).toBe(false);
-    expect(rows).toHaveLength(108);
-    expect(
-      rows.filter((row) => row.get('a span.d-block').text() === title),
-    ).toHaveLength(1);
-    expect(rows.at(-1)?.get('time').attributes('datetime')).toBe('2026-05-29');
-  });
-
   it('shows unavailable forecast retry while keeping all three groups accessible', async () => {
     let intervals = [
       { start: '2026-04-30T21:00:00Z', end: '2026-04-30T22:00:00Z' },
@@ -1138,8 +1005,22 @@ describe('Monthly tasks', () => {
     ).toBe(true);
   });
 
-  it('shows interval waiting status, updates after a newer manual record, and keeps completion accessible', async () => {
-    const repository = new MockGardenRepository(now);
+  it('shows interval waiting status, updates after a newer completed treatment, and keeps completion accessible', async () => {
+    const basePlots = await new MockGardenRepository(now).getPlots();
+    const repository = new MockGardenRepository(now, undefined, undefined, {
+      tasks: [
+        ...createSystemTaskExamples(basePlots, now),
+        {
+          id: 'prior-apple-treatment',
+          plotId: 'dacha',
+          plantId: 'apple-antonovka',
+          title: 'Предыдущая обработка яблони',
+          date: '2026-04-22',
+          type: 'treatment',
+          status: 'open',
+        },
+      ],
+    });
     const wrapper = await mountTasks(repository, 'dacha');
 
     expect(groupButton(wrapper, 'Подходящее время').text()).toContain('1');
@@ -1165,10 +1046,8 @@ describe('Monthly tasks', () => {
     expect(details.text()).toContain('Перед работой проверьте инструкцию');
     expect(details.find('button').text()).toBe('Отметить выполненной');
 
-    await repository.createCareRecord('dacha', {
-      type: 'treatment',
-      performedDate: '2026-04-22',
-      plantId: 'apple-antonovka',
+    await repository.completeTask('prior-apple-treatment', {
+      performedAt: '2026-04-22T21:00:00Z',
       productName: 'Скор',
       dosage: '2 мл на 10 л воды',
     });

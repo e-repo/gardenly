@@ -32,7 +32,7 @@ async function openTasksWithMorePlots(page: Page) {
   return plots;
 }
 
-test('opens tasks from the navigation and saves a task for the selected plot at 390 px', async ({
+test('opens tasks from the navigation and switches between plots without add action at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(now);
@@ -44,87 +44,32 @@ test('opens tasks from the navigation and saves a task for the selected plot at 
   const home = page.getByRole('button', { name: 'Дом', exact: true });
   const plan = page.getByRole('region', { name: 'Задачи на май' });
   await expect(dacha).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    plan.getByRole('button', { name: 'Добавить задачу' }),
+  ).toHaveCount(0);
   await plan.getByRole('button', { name: /Подходящее время/ }).click();
   await expect(
     page.getByText('Первичная обработка груш', { exact: true }),
   ).toBeVisible();
-  await page.evaluate(async () => {
-    const repository =
-      document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
-        .$gardenRepository;
-    if (!repository) throw new Error('Garden repository unavailable');
-    await Promise.all(
-      Array.from({ length: 100 }, (_, index) =>
-        repository.createTask({
-          plotId: 'home',
-          title: 'Запланированная работа ' + String(index + 1),
-          date: '2026-05-15',
-        }),
-      ),
-    );
-  });
 
   await home.click();
   await expect(page).toHaveURL(/\/tasks\?plotId=home$/);
   await expect(home).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    plan.getByRole('button', { name: 'Добавить задачу' }),
+  ).toHaveCount(0);
   await plan.getByRole('button', { name: /В любую погоду/ }).click();
-  await expect(plan.getByRole('listitem')).toHaveCount(100);
   await expect(
     plan.getByText('Подкормить грядки для будущих посадок'),
   ).toBeVisible();
-  const addTask = plan.getByRole('button', { name: 'Добавить задачу' });
-  await expect(addTask).toBeInViewport();
-  expect(await addTask.boundingBox()).toMatchObject({ width: 44, height: 44 });
-  await addTask.click();
 
-  const dialog = page.getByRole('dialog', { name: 'Добавить задачу' });
-  await expect(dialog.getByText('Участок: Дом')).toBeVisible();
-  const date = dialog.getByLabel('Дата', { exact: true });
-  const calendar = page.getByRole('dialog', { name: 'Выбор даты' });
-  await expect(date).toHaveValue('01.05.2026');
-  await dialog
-    .getByLabel('Название', { exact: true })
-    .fill('Подготовить опоры');
-  await date.press('Enter');
-  await expect(
-    calendar.getByRole('button', { name: / 1 мая 2026/, pressed: true }),
-  ).toHaveCSS('background-color', 'rgb(0, 150, 136)');
-  await expect(
-    calendar.getByRole('button', { name: 'Следующий месяц' }),
-  ).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await expect(calendar).toBeHidden();
-  await expect(date).toBeFocused();
-  await expect(date).toHaveValue('01.05.2026');
-
-  await date.tap();
-  const day = calendar.getByRole('button', { name: / 4 мая 2026/ });
-  await expect(day).toBeInViewport({ ratio: 1 });
-  await expect(
-    calendar.getByRole('button', { name: / 31 мая 2026/ }),
-  ).toBeInViewport({ ratio: 1 });
-  await day.tap();
-  await expect(calendar).toBeHidden();
-  await expect(date).toBeFocused();
-  await expect(date).toHaveValue('04.05.2026');
-  await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
-
-  await expect(dialog).toBeHidden();
-  await expect(
-    plan.getByText('Подготовить опоры', { exact: true }),
-  ).toBeVisible();
-  await expect(plan.getByText('04.05', { exact: true })).toBeVisible();
   await dacha.click();
   await expect(
     plan.getByText('Первичная обработка груш', { exact: true }),
   ).toBeVisible();
   await expect(
-    plan.getByText('Подготовить опоры', { exact: true }),
+    plan.getByText('Подкормить грядки для будущих посадок'),
   ).toHaveCount(0);
-  await home.click();
-  await expect(
-    plan.getByText('Подготовить опоры', { exact: true }),
-  ).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -294,13 +239,13 @@ test('loads the remaining tasks in a group on scroll and retries a failed page a
 test.describe('Monthly plan viewed from another time zone', () => {
   test.use({ timezoneId: 'America/Los_Angeles' });
 
-  test('keeps the plot day selected and both edge columns accessible at 320 px', async ({
+  test('keeps the plot day selected and both edge columns accessible in treatment calendar at 320 px', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.clock.setFixedTime(now);
-    await page.goto('/tasks?plotId=dacha');
-    await page.getByRole('button', { name: 'Добавить задачу' }).tap();
+    await page.goto('/tasks/system-treat-apples');
+    await page.getByRole('button', { name: 'Отметить выполненной' }).tap();
     const date = page.getByLabel('Дата', { exact: true });
     await date.tap();
     const calendar = page.getByRole('dialog', { name: 'Выбор даты' });
@@ -410,16 +355,9 @@ test('starts with collapsed weather groups, remembers expanded state across navi
   await expect(openGroup).toHaveAttribute('aria-expanded', 'true');
   await expect(waitingGroup).toHaveAttribute('aria-expanded', 'true');
   await expect(anyGroup).toHaveAttribute('aria-expanded', 'false');
-
-  await plan.getByRole('button', { name: 'Добавить задачу' }).tap();
-  const dialog = page.getByRole('dialog', { name: 'Добавить задачу' });
-  await dialog.getByLabel('Название', { exact: true }).fill('Починить калитку');
-  await dialog.getByRole('button', { name: 'Сохранить', exact: true }).tap();
-  await expect(anyGroup).toHaveAttribute('aria-expanded', 'true');
-  await expect(anyGroup).toContainText('108');
   await expect(
-    plan.getByText('Починить калитку', { exact: true }),
-  ).toBeVisible();
+    plan.getByRole('button', { name: 'Добавить задачу' }),
+  ).toHaveCount(0);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);

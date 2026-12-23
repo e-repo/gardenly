@@ -1,56 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-async function recordManualAppleTreatment(
-  page: Page,
-  dayLabel: RegExp,
-  previousMonth = false,
-): Promise<void> {
-  await page.getByRole('link', { name: 'Мой сад', exact: true }).click();
-  await page.getByRole('link', { name: /Дача/ }).click();
-  await page
-    .getByRole('group', { name: 'Действия экрана' })
-    .getByRole('link', { name: 'История ухода' })
-    .click();
-  const history = page.getByRole('dialog', {
-    name: 'История ухода',
-    exact: true,
-  });
-  await expect(
-    history.getByRole('heading', { name: 'История ухода' }),
-  ).toBeVisible();
-
-  await history.getByRole('button', { name: 'Записать работу' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Записать работу' });
-  await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
-  await page.getByRole('option', { name: 'Обработка' }).click();
-  await dialog.getByRole('combobox', { name: /Посадка/ }).press('Enter');
-  await page
-    .getByRole('option', { name: 'Яблоня Антоновка · у забора' })
-    .click();
-
-  await dialog.getByLabel('Дата', { exact: true }).click();
-  const calendar = page.getByRole('dialog', { name: 'Выбор даты' });
-  if (previousMonth) {
-    await calendar.getByRole('button', { name: 'Предыдущий месяц' }).click();
-  }
-  await calendar.getByRole('button', { name: dayLabel }).click();
-
-  await dialog.getByLabel('Препарат', { exact: true }).fill('Скор');
-  await dialog
-    .getByLabel('Дозировка', { exact: true })
-    .fill('2 мл на 10 л воды');
-  await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect(history.getByRole('listitem')).toHaveCount(4);
-  await expect(history.getByRole('listitem').nth(1)).toContainText('Скор');
-  await expect(history.getByRole('listitem').nth(1)).toContainText(
-    'Яблоня Антоновка · у забора',
-  );
-  await history.getByRole('button', { name: 'Закрыть историю ухода' }).click();
-  await expect(history).toBeHidden();
-}
-
-test('updates interval waiting time and truncated window after a newer manual treatment at 390 px', async ({
+test('shows interval waiting time and upcoming window from care history and keeps completion accessible at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-04-30T21:00:00Z'));
@@ -77,19 +27,6 @@ test('updates interval waiting time and truncated window after a newer manual tr
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 
-  await recordManualAppleTreatment(page, / 22 апреля 2026/, true);
-
-  await page.getByRole('link', { name: 'Задачи', exact: true }).click();
-  await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
-  await expect(waitingGroup).toContainText('1');
-  await plan.getByRole('link', { name: /Обработка яблони/ }).click();
-  await expect(
-    page.getByText('Не раньше 7 мая', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText('Ближайшее подходящее окно: 7 мая', { exact: true }),
-  ).toBeVisible();
-
   await page.getByRole('button', { name: 'Отметить выполненной' }).click();
   const completionDialog = page.getByRole('dialog', {
     name: 'Записать обработку',
@@ -101,7 +38,7 @@ test('updates interval waiting time and truncated window after a newer manual tr
   await expect(completionDialog).toBeHidden();
 });
 
-test('moves an allowed repeat treatment out of weather-open when a newer manual treatment is added at 390 px', async ({
+test('places repeat treatment in weather-open after interval elapses and records completion in history at 390 px', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-05-05T06:00:00Z'));
@@ -118,27 +55,32 @@ test('moves an allowed repeat treatment out of weather-open when a newer manual 
     page.getByText(/Минимальный интервал после предыдущей обработки выдержан/),
   ).toBeVisible();
 
-  await recordManualAppleTreatment(page, / 3 мая 2026/, false);
+  await page.getByRole('button', { name: 'Отметить выполненной' }).click();
+  const completionDialog = page.getByRole('dialog', {
+    name: 'Записать обработку',
+  });
+  await completionDialog.getByLabel('Препарат', { exact: true }).fill('Скор');
+  await completionDialog
+    .getByLabel('Дозировка', { exact: true })
+    .fill('2 мл на 10 л воды');
+  await completionDialog
+    .getByRole('button', { name: 'Сохранить', exact: true })
+    .click();
+  await expect(completionDialog).toBeHidden();
+  await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Задачи', exact: true }).click();
-  await expect(page).toHaveURL(/\/tasks\?plotId=dacha$/);
-  await expect(openGroup).toContainText('1');
-  await expect(waitingGroup).toContainText('1');
-
-  await waitingGroup.click();
-  await plan.getByRole('link', { name: /Обработка яблони/ }).click();
+  await page.getByRole('link', { name: 'историю ухода', exact: true }).click();
+  await expect(page).toHaveURL(/\/plots\/dacha\/history$/);
+  const history = page.getByRole('dialog', {
+    name: 'История ухода',
+    exact: true,
+  });
+  const rows = history.getByRole('listitem');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toContainText('Скор · 2 мл на 10 л воды');
+  await expect(rows.nth(1)).toContainText('Яблоня Антоновка · у забора');
+  await expect(rows.nth(1)).toContainText('5 мая 2026');
   await expect(
-    page.getByRole('heading', { name: 'Проверка интервала' }),
-  ).toBeVisible();
-  await expect(
-    page.getByText('Не раньше 18 мая', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText(
-      'В ближайшем прогнозе подходящего окна после окончания интервала пока нет.',
-    ),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Отметить выполненной' }),
-  ).toBeVisible();
+    history.getByRole('button', { name: 'Записать работу' }),
+  ).toHaveCount(0);
 });

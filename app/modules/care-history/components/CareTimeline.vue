@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import UserTaskTag from '~/shared/components/UserTaskTag.vue';
 import type { CareRecord } from '~/domain/garden';
 const props = defineProps<{
   records: CareRecord[];
   plants: Map<string, string>;
   timeZone: string;
 }>();
-const emit = defineEmits<{ edit: [record: CareRecord] }>();
 const { locale } = useI18n();
 const formatter = computed(
   () =>
@@ -51,16 +49,8 @@ const dateFormatter = computed(
         }}</time
       >
       <h2 class="text-body-1 font-weight-medium">
-        {{
-          record.taskSource === 'user' && record.taskTitle
-            ? record.taskTitle
-            : $t(`pages.history.types.${record.type}`)
-        }}
+        {{ $t(`pages.history.types.${record.type}`) }}
       </h2>
-      <UserTaskTag
-        v-if="record.source === 'manual' || record.taskSource === 'user'"
-        class="my-1"
-      />
       <p v-if="record.plantId">
         {{ plants.get(record.plantId) || $t('pages.history.unavailable') }}
       </p>
@@ -71,17 +61,6 @@ const dateFormatter = computed(
       >
         {{ [record.productName, record.dosage].filter(Boolean).join(' · ') }}
       </p>
-      <v-btn
-        v-if="record.source === 'manual' && record.taskId === undefined"
-        class="text-none px-0"
-        prepend-icon="mdi-pencil-outline"
-        variant="text"
-        color="primary"
-        min-height="44"
-        @click="emit('edit', record)"
-      >
-        {{ $t('pages.history.edit') }}
-      </v-btn>
     </v-timeline-item>
   </v-timeline>
 </template>

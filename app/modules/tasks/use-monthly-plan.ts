@@ -34,18 +34,6 @@ function createInitialGroupStates(): Record<MonthlyTaskGroup, TaskGroupState> {
   };
 }
 
-function needsMoreTasks(
-  tasks: MonthlyTask[],
-  minCount: number,
-  revealTaskId?: string,
-): boolean {
-  if (tasks.length < minCount) return true;
-  return (
-    revealTaskId !== undefined &&
-    !tasks.some((task) => task.id === revealTaskId)
-  );
-}
-
 export function useMonthlyPlan(
   plotId: Readonly<Ref<string>>,
   month: Readonly<Ref<string>>,
@@ -83,7 +71,6 @@ export function useMonthlyPlan(
     read: { plotId: string; month: string },
     group: MonthlyTaskGroup,
     minCount: number,
-    revealTaskId?: string,
   ): Promise<{ tasks: MonthlyTask[]; nextPageToken?: string }> {
     let page = await repository.getMonthlyTasks(read.plotId, read.month, {
       group,
@@ -92,7 +79,7 @@ export function useMonthlyPlan(
     while (
       activeRead === read &&
       page.nextPageToken &&
-      needsMoreTasks(tasks, minCount, revealTaskId)
+      tasks.length < minCount
     ) {
       page = await repository.getMonthlyTasks(read.plotId, read.month, {
         group,
@@ -106,7 +93,6 @@ export function useMonthlyPlan(
   async function loadGroup(
     group: MonthlyTaskGroup,
     minCount = 0,
-    revealTaskId?: string,
   ): Promise<void> {
     const read = activeRead;
     if (!read || plan.value.status !== 'ready') return;
@@ -122,7 +108,7 @@ export function useMonthlyPlan(
       nextPageToken: previous.nextPageToken,
     });
     try {
-      const result = await fetchGroupPages(read, group, minCount, revealTaskId);
+      const result = await fetchGroupPages(read, group, minCount);
       if (activeRead === read && groupLoadSeq[group] === seq) {
         setGroupState(group, { status: 'ready', ...result });
       }
@@ -139,11 +125,9 @@ export function useMonthlyPlan(
 
   function loadExpandedGroups(
     minCounts?: Record<MonthlyTaskGroup, number>,
-    reveal?: { group: MonthlyTaskGroup; taskId: string },
   ): void {
     for (const group of expandedGroups.value) {
-      const revealTaskId = reveal?.group === group ? reveal.taskId : undefined;
-      void loadGroup(group, minCounts?.[group] ?? 0, revealTaskId);
+      void loadGroup(group, minCounts?.[group] ?? 0);
     }
   }
 
@@ -241,11 +225,7 @@ export function useMonthlyPlan(
   function applyRefreshedSummary(
     summary: Awaited<ReturnType<typeof repository.getMonthlyPlanSummary>>,
     minCounts: Record<MonthlyTaskGroup, number>,
-    reveal?: { group: MonthlyTaskGroup; taskId: string },
   ): void {
-    if (reveal) {
-      groupsStore.ensureExpanded(reveal.group);
-    }
     plan.value = {
       status: 'ready',
       recommendationStatus: summary.recommendationStatus,
@@ -261,13 +241,10 @@ export function useMonthlyPlan(
         setGroupState(group, { status: 'idle', tasks: [] });
       }
     }
-    loadExpandedGroups(minCounts, reveal);
+    loadExpandedGroups(minCounts);
   }
 
-  async function refreshPlan(reveal?: {
-    group: MonthlyTaskGroup;
-    taskId: string;
-  }): Promise<void> {
+  async function refreshPlan(): Promise<void> {
     if (!activeRead || plan.value.status !== 'ready') {
       reload.value += 1;
       return;
@@ -286,7 +263,7 @@ export function useMonthlyPlan(
         read.month,
       );
       if (activeRead === read) {
-        applyRefreshedSummary(summary, minCounts, reveal);
+        applyRefreshedSummary(summary, minCounts);
       }
     } catch {
       if (activeRead === read) {

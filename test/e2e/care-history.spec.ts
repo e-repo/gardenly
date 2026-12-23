@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-05-25T10:00:00Z'));
 });
 
-test('shows a completed task and reorders an edited manual treatment at 320 px', async ({
+test('shows a completed task in read-only history at 320 px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
@@ -39,10 +39,16 @@ test('shows a completed task and reorders an edited manual treatment at 320 px',
   await page.getByRole('link', { name: 'Мой сад' }).click();
   await openHistory(page);
   const rows = drawer(page).getByRole('listitem');
+  await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText('Яблоня Антоновка · у забора');
   await expect(rows.first()).toContainText('13:00');
-  await expect(rows.first()).not.toContainText('Моя задача');
   await expect(rows.first().getByRole('button')).toHaveCount(0);
+  await expect(
+    drawer(page).getByRole('button', { name: 'Записать работу' }),
+  ).toHaveCount(0);
+  await expect(
+    drawer(page).getByRole('button', { name: 'Редактировать' }),
+  ).toHaveCount(0);
   await expect(drawer(page)).toBeInViewport({ ratio: 1 });
   await expect
     .poll(() => drawer(page).boundingBox())
@@ -51,30 +57,6 @@ test('shows a completed task and reorders an edited manual treatment at 320 px',
     drawer(page).getByRole('group', { name: 'Участок' }),
   ).toHaveCount(0);
   await expect(drawer(page).getByRole('navigation')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Записать работу' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Записать работу' });
-  await expect(dialog.getByLabel(/Время|Заметка/)).toHaveCount(0);
-  await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
-  await page.getByRole('option', { name: 'Обработка' }).click();
-  await dialog.getByLabel('Дата', { exact: true }).click();
-  const calendar = page.getByRole('dialog', { name: 'Выбор даты' });
-  await calendar.getByRole('button', { name: / 5 мая 2026/ }).click();
-  await dialog
-    .getByLabel('Препарат', { exact: true })
-    .fill('Препарат для сада');
-  await dialog.getByLabel('Дозировка', { exact: true }).fill('2 мл');
-  await dialog.getByRole('button', { name: 'Сохранить' }).click();
-  await expect(rows.nth(2)).toContainText('Препарат для сада');
-  await rows.nth(2).getByRole('button', { name: 'Редактировать' }).click();
-  const editor = page.getByRole('dialog', { name: 'Редактирование работы' });
-  await expect(editor.getByLabel(/Время|Заметка/)).toHaveCount(0);
-  await editor.getByLabel('Дата', { exact: true }).click();
-  await calendar.getByRole('button', { name: / 14 мая 2026/ }).click();
-  await editor.getByRole('button', { name: 'Сохранить' }).click();
-  await expect(rows.nth(1)).toContainText('Препарат для сада · 2 мл');
-  await expect(rows.nth(1)).toContainText('Моя задача');
-  await expect(rows.nth(1).getByRole('time')).not.toContainText(':');
-  await expect(rows).toHaveCount(5);
   const timeline = await drawer(page).getByRole('list').boundingBox();
   if (!timeline) throw new Error('Missing timeline');
   for (const row of await rows.all()) {
@@ -82,7 +64,6 @@ test('shows a completed task and reorders an edited manual treatment at 320 px',
       .getByRole('time')
       .or(row.getByRole('heading'))
       .or(row.getByRole('paragraph'))
-      .or(row.getByRole('button'))
       .all()) {
       const bounds = await element.boundingBox();
       if (!bounds) throw new Error('Missing timeline content');
@@ -95,7 +76,7 @@ test('shows a completed task and reorders an edited manual treatment at 320 px',
   ).toBeLessThanOrEqual(320);
 });
 
-test('distinguishes two similar plants when recording and filtering work at 320 px', async ({
+test('distinguishes two similar plants when filtering work at 320 px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
@@ -103,13 +84,8 @@ test('distinguishes two similar plants when recording and filtering work at 320 
   const history = drawer(page);
   const older = 'Вишня Шоколадница · у калитки · 2019 г. · 1 шт.';
   const newer = 'Вишня Шоколадница · у калитки · 2020 г. · 1 шт.';
-  await history.getByRole('button', { name: 'Записать работу' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Записать работу' });
-  await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
-  await expect(page.getByRole('option', { name: 'Полив' })).toHaveCount(0);
-  await expect(page.getByRole('option', { name: 'Осмотр' })).toHaveCount(0);
-  await page.getByRole('option', { name: 'Подкормка' }).click();
-  await dialog.getByRole('combobox', { name: /Посадка/ }).press('Enter');
+  const filter = history.getByRole('combobox', { name: /Посадка/ });
+  await filter.press('Enter');
   for (const name of [older, newer]) {
     const option = page.getByRole('option', { name });
     await option.scrollIntoViewIfNeeded();
@@ -118,24 +94,16 @@ test('distinguishes two similar plants when recording and filtering work at 320 
       true,
     );
   }
-  await page.getByRole('option', { name: newer }).click();
-  await dialog.getByRole('button', { name: 'Сохранить' }).click();
-  await expect(history.getByRole('listitem').first()).toContainText(newer);
-  const filter = history.getByRole('combobox', { name: /Посадка/ });
-  await filter.press('Enter');
   await page.getByRole('option', { name: older }).click();
   await expect(
     history.getByText('По выбранным фильтрам работ нет.'),
   ).toBeVisible();
-  await filter.press('Enter');
-  await page.getByRole('option', { name: newer }).click();
-  await expect(history.getByRole('listitem')).toHaveCount(1);
-  await expect(history.getByRole('listitem')).toContainText(newer);
 });
 
 test('paginates a calendar range inside the drawer and keeps the heading fixed', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
   await page.goto('/garden');
   await expect(page.getByText('Дача', { exact: true })).toBeVisible();
   await page.evaluate(async () => {
@@ -144,9 +112,9 @@ test('paginates a calendar range inside the drawer and keeps the heading fixed',
         .$gardenRepository;
     if (!repo) throw new Error('Missing repository');
     for (let i = 1; i <= 15; i++) {
-      await repo.createCareRecord('dacha', {
-        type: 'feeding',
-        performedDate: `2026-05-${String(i).padStart(2, '0')}`,
+      const id = `system-dacha-demo-${String(i).padStart(3, '0')}`;
+      await repo.completeTask(id, {
+        performedAt: `2026-05-${String(i).padStart(2, '0')}T10:00:00Z`,
       });
     }
   });
@@ -161,14 +129,14 @@ test('paginates a calendar range inside the drawer and keeps the heading fixed',
   const rows = drawer(page).getByRole('listitem');
   await expect(rows.first().getByRole('time')).toHaveAttribute(
     'datetime',
-    '2026-05-13',
+    '2026-05-13T10:00:00Z',
   );
   await expect(rows).toHaveCount(10);
   await rows.last().scrollIntoViewIfNeeded();
   await expect(rows).toHaveCount(13);
   await expect(rows.last().getByRole('time')).toHaveAttribute(
     'datetime',
-    '2026-05-02',
+    '2026-05-02T10:00:00Z',
   );
   await expect(
     drawer(page).getByRole('button', { name: 'Закрыть историю ухода' }),
@@ -182,7 +150,9 @@ test('returns from a deep link to its plot and dismisses by tapping the scrim', 
   page,
 }) => {
   await page.goto('/plots/home/history');
-  await expect(drawer(page).getByText(/Здесь пока нет работ/)).toBeVisible();
+  await expect(
+    drawer(page).getByText(/Выполненных работ на этом участке пока нет/),
+  ).toBeVisible();
   await drawer(page)
     .getByRole('button', { name: 'Закрыть историю ухода' })
     .tap();
@@ -260,34 +230,7 @@ test('returns focus to the history action on Escape and supports browser back', 
   await expect(drawer(page)).toHaveCount(0);
 });
 
-test('keeps a personal task title and tag from the monthly plan to the history', async ({
-  page,
-}) => {
-  await page.goto('/tasks?plotId=dacha');
-  await page.getByRole('button', { name: 'Добавить задачу' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Добавить задачу' });
-  const title = 'Подвязать малину';
-  await dialog.getByLabel('Название', { exact: true }).fill(title);
-  await dialog.getByRole('button', { name: 'Сохранить' }).click();
-  const link = page.getByRole('link', { name: new RegExp(title) });
-  await expect(link).toContainText('Моя задача');
-  await link.click();
-  await expect(page.getByText('Моя задача', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Отметить выполненной' }).click();
-  await page
-    .getByRole('dialog', { name: 'Отметить задачу выполненной?' })
-    .getByRole('button', { name: 'Подтвердить', exact: true })
-    .click();
-  await expect(page.getByText('Выполнена', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Мой сад' }).click();
-  await openHistory(page);
-  const first = drawer(page).getByRole('listitem').first();
-  await expect(first.getByRole('heading')).toHaveText(title);
-  await expect(first).toContainText('Моя задача');
-  await expect(first.getByRole('button')).toHaveCount(0);
-});
-
-test('opens plant history from a plant row at 390 px, prefills the plant when adding work, and restores state on close', async ({
+test('opens plant history from a plant row at 390 px and restores state on close', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -295,17 +238,6 @@ test('opens plant history from a plant row at 390 px, prefills the plant when ad
   await expect(
     page.getByRole('heading', { name: 'Дача', exact: true }),
   ).toBeVisible();
-  await page.evaluate(async () => {
-    const repo =
-      document.querySelector<NuxtRoot>('#__nuxt')?.__vue_app__.$nuxt
-        .$gardenRepository;
-    if (!repo) throw new Error('Missing repository');
-    await repo.createCareRecord('dacha', {
-      type: 'feeding',
-      plantId: 'cherry-molodezhnaya',
-      performedDate: '2026-04-01',
-    });
-  });
 
   const category = page.getByRole('button', {
     name: /Плодовые и ягодные культуры/,
@@ -355,38 +287,14 @@ test('opens plant history from a plant row at 390 px, prefills the plant when ad
   );
 
   const rows = history.getByRole('listitem');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(1);
   await expect(rows.nth(0).getByRole('time')).toHaveAttribute(
     'datetime',
     '2026-05-10T08:30:00Z',
   );
-  await expect(rows.nth(1).getByRole('time')).toHaveAttribute(
-    'datetime',
-    '2026-04-01',
-  );
-
-  await history.getByRole('button', { name: 'Записать работу' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Записать работу' });
-  await expect(dialog.getByRole('combobox', { name: /Посадка/ })).toHaveValue(
-    /Вишня Молодёжная/,
-  );
-  await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
-  await page.getByRole('option', { name: 'Подкормка' }).click();
-  await dialog.getByRole('button', { name: 'Сохранить' }).click();
-
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0).getByRole('time')).toHaveAttribute(
-    'datetime',
-    '2026-05-25',
-  );
-  await expect(rows.nth(1).getByRole('time')).toHaveAttribute(
-    'datetime',
-    '2026-05-10T08:30:00Z',
-  );
-  await expect(rows.nth(2).getByRole('time')).toHaveAttribute(
-    'datetime',
-    '2026-04-01',
-  );
+  await expect(
+    history.getByRole('button', { name: 'Записать работу' }),
+  ).toHaveCount(0);
 
   await history.getByRole('button', { name: 'Закрыть историю ухода' }).click();
   await expect(page).toHaveURL(/\/plots\/dacha$/);
@@ -417,13 +325,13 @@ test('supports direct links to plant history and falls back to all works for an 
   await expect(history.getByRole('combobox', { name: /Посадка/ })).toHaveValue(
     'Все посадки',
   );
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(2);
   await history.getByRole('button', { name: 'Закрыть историю ухода' }).tap();
   await expect(page).toHaveURL(/\/plots\/dacha$/);
   await expect(history).toHaveCount(0);
 });
 
-test('searches plants from 3 characters in history filter and manual care form at 320 px', async ({
+test('searches plants from 3 characters in history filter at 320 px', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 });
@@ -480,48 +388,18 @@ test('searches plants from 3 characters in history filter and manual care form a
     name: 'Яблоня у беседки · возле беседки',
   });
   await expect(customOption).toBeVisible();
+  const optionBounds = await customOption.boundingBox();
+  if (!optionBounds) throw new Error('Missing custom plant option');
+  expect(optionBounds.height).toBeGreaterThanOrEqual(44);
   await customOption.click();
   await expect(filter).toHaveValue('Яблоня у беседки · возле беседки');
   await expect(
     history.getByText('По выбранным фильтрам работ нет.'),
   ).toBeVisible();
 
-  await history.getByRole('button', { name: 'Записать работу' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Записать работу' });
-  await dialog.getByRole('combobox', { name: /Вид работы/ }).press('Enter');
-  await page.getByRole('option', { name: 'Подкормка' }).click();
-
-  const dialogPlant = dialog.getByRole('combobox', { name: /Посадка/ });
-  await dialogPlant.click();
-  await dialogPlant.fill('Флам');
-  const roseOption = page.getByRole('option', {
-    name: 'Роза Фламентанц · клумба у крыльца',
-  });
-  await expect(roseOption).toBeVisible();
-  const optionBounds = await roseOption.boundingBox();
-  if (!optionBounds) throw new Error('Missing rose option');
-  expect(optionBounds.height).toBeGreaterThanOrEqual(44);
-  await roseOption.click();
-  await expect(dialogPlant).toHaveValue('Роза Фламентанц · клумба у крыльца');
-  await dialog.getByRole('button', { name: 'Сохранить' }).click();
-
-  await expect(history.getByRole('listitem').first()).toContainText(
-    'Роза Фламентанц · клумба у крыльца',
-  );
-
-  await filter.click();
-  await filter.fill('Флам');
-  await page
-    .getByRole('option', { name: 'Роза Фламентанц · клумба у крыльца' })
-    .click();
-  await expect(filter).toHaveValue('Роза Фламентанц · клумба у крыльца');
-  await expect(history.getByRole('listitem')).toHaveCount(1);
-  await expect(history.getByRole('listitem')).toContainText(
-    'Роза Фламентанц · клумба у крыльца',
-  );
   await history.getByRole('button', { name: 'Очистить Посадка' }).click();
   await expect(filter).toHaveValue('');
-  await expect(history.getByRole('listitem')).toHaveCount(4);
+  await expect(history.getByRole('listitem')).toHaveCount(2);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);

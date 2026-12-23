@@ -191,7 +191,6 @@ describe('Weather recommendations', () => {
           id: String(i).padStart(3, '0'),
           title: 'Treat trees',
           date: '2026-05-27',
-          source: 'system',
           type: 'treatment',
           status: 'open',
           plotId: 'dacha',

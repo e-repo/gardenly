@@ -48,16 +48,9 @@ export const useMonthlyPlanGroupsStore = defineStore(
       writeStoredExpandedGroups(next);
     }
 
-    function ensureExpanded(group: MonthlyTaskGroup): void {
-      if (!expandedGroups.value.includes(group)) {
-        setExpandedGroups([...expandedGroups.value, group]);
-      }
-    }
-
     return {
       expandedGroups,
       setExpandedGroups,
-      ensureExpanded,
     };
   },
 );

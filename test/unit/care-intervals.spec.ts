@@ -24,7 +24,6 @@ const appleTask: Task = {
   plantId: 'apple-antonovka',
   title: 'Обработка яблони',
   date: '2026-05-20',
-  source: 'system',
   type: 'treatment',
   status: 'open',
 };
@@ -42,7 +41,6 @@ function makeRecord(overrides: Partial<CareRecord> = {}): CareRecord {
     id: 'record-1',
     plotId: 'dacha',
     plantId: 'apple-antonovka',
-    source: 'task',
     taskId: 'previous-task',
     type: 'treatment',
     performedDate: '2026-06-01',
@@ -102,10 +100,9 @@ describe('Care interval evaluation', () => {
     });
   });
 
-  it('counts manual records without performedAt conservatively from the end of the local day regardless of entry order', () => {
-    const manualNewer = makeRecord({
-      id: 'manual-newer',
-      source: 'manual',
+  it('counts records without performedAt conservatively from the end of the local day regardless of entry order', () => {
+    const dateOnlyNewer = makeRecord({
+      id: 'date-only-newer',
       taskId: undefined,
       performedAt: undefined,
       performedDate: '2026-06-03',
@@ -124,7 +121,7 @@ describe('Care interval evaluation', () => {
     const result = evaluateCareInterval(
       appleTask,
       fiveDayRule,
-      [taskOlder, manualNewer],
+      [taskOlder, dateOnlyNewer],
       timeZone,
       '2026-06-08T20:59:59Z',
     );
@@ -138,7 +135,7 @@ describe('Care interval evaluation', () => {
       evaluateCareInterval(
         appleTask,
         fiveDayRule,
-        [manualNewer, taskOlder],
+        [dateOnlyNewer, taskOlder],
         timeZone,
         '2026-06-08T21:00:00Z',
       ),
@@ -199,7 +196,6 @@ describe('Care interval evaluation', () => {
     const olderAmbiguousTarget = makeRecord({
       id: 'older-ambiguous',
       plantId: undefined,
-      source: 'manual',
       taskId: undefined,
       performedAt: undefined,
       performedDate: '2026-06-01',
@@ -221,7 +217,6 @@ describe('Care interval evaluation', () => {
     const newerAmbiguousTarget = makeRecord({
       id: 'newer-ambiguous-target',
       plantId: undefined,
-      source: 'manual',
       taskId: undefined,
       performedAt: undefined,
       performedDate: '2026-06-03',
@@ -504,15 +499,40 @@ describe('Care interval weather window composition', () => {
       },
     });
 
-    // Adding a newer manual treatment shifts earliestAllowedAt and truncates the upcoming window.
-    await repo.createCareRecord('dacha', {
-      type: 'treatment',
-      performedDate: '2026-04-22',
-      plantId: 'apple-antonovka',
+    // Completing a newer treatment on the same plant shifts earliestAllowedAt and truncates the upcoming window.
+    const priorTasks: Task[] = [
+      appleTask,
+      {
+        id: 'prior-apple-treatment-1',
+        plotId: 'dacha',
+        plantId: 'apple-antonovka',
+        title: 'Обработка яблони 1',
+        date: '2026-04-22',
+        type: 'treatment',
+        status: 'open',
+      },
+      {
+        id: 'prior-apple-treatment-2',
+        plotId: 'dacha',
+        plantId: 'apple-antonovka',
+        title: 'Обработка яблони 2',
+        date: '2026-04-30',
+        type: 'treatment',
+        status: 'open',
+      },
+    ];
+    const shiftedRepo = new MockGardenRepository(
+      waitingNow,
+      undefined,
+      undefined,
+      { tasks: priorTasks },
+    );
+    await shiftedRepo.completeTask('prior-apple-treatment-1', {
+      performedAt: '2026-04-22T21:00:00Z',
       productName: 'Скор',
       dosage: '2 мл на 10 л воды',
     });
-    const shiftedDetails = await repo.getTask('system-treat-apples');
+    const shiftedDetails = await shiftedRepo.getTask('system-treat-apples');
     expect(shiftedDetails?.careInterval).toEqual({
       status: 'waiting',
       reason: 'intervalActive',
@@ -524,15 +544,13 @@ describe('Care interval weather window composition', () => {
       },
     });
 
-    // Adding an even newer manual treatment moves earliestAllowedAt beyond the 7-day forecast.
-    await repo.createCareRecord('dacha', {
-      type: 'treatment',
-      performedDate: '2026-04-30',
-      plantId: 'apple-antonovka',
+    // Completing an even newer treatment moves earliestAllowedAt beyond the 7-day forecast.
+    await shiftedRepo.completeTask('prior-apple-treatment-2', {
+      performedAt: '2026-04-30T21:00:00Z',
       productName: 'Скор',
       dosage: '2 мл на 10 л воды',
     });
-    const beyondForecast = await repo.getTask('system-treat-apples');
+    const beyondForecast = await shiftedRepo.getTask('system-treat-apples');
     expect(beyondForecast?.careInterval).toEqual({
       status: 'waiting',
       reason: 'intervalActive',

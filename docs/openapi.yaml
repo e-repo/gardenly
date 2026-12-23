@@ -45,12 +45,12 @@ info:
        `name: "plots/{plot}"` + `displayName`.
     2. **AIP-122 (плоские URI одиночных дочерних ресурсов):** `GET/PATCH/DELETE /v1/plants/{plantId}`,
        `GET /v1/tasks/{taskId}`, `POST /v1/tasks/{taskId}:complete`,
-       `GET/PATCH /v1/careRecords/{careRecordId}` доступны по верхнеуровневому UUID без `plotId`
+       `GET /v1/careRecords/{careRecordId}` доступны по верхнеуровневому UUID без `plotId`
        в пути, чтобы `HttpGardenRepository` реализовывал текущий `GardenRepository` без изменения
        сигнатур. При желании можно перейти на иерархические пути `/v1/plots/{plotId}/...`,
        добавив `plotId` в сигнатуры репозитория.
-    3. **AIP-121 (разные схемы задачи):** `POST /v1/plots/{plotId}/tasks` возвращает `Task`,
-       `GET /v1/plots/{plotId}/tasks` — `MonthlyTask`, `GET /v1/tasks/{taskId}` — `TaskDetails`.
+    3. **AIP-121 (разные схемы задачи):** `GET /v1/plots/{plotId}/tasks` возвращает `MonthlyTask`,
+       `GET /v1/tasks/{taskId}` — `TaskDetails`.
        Для строгого AIP-121 в будущем их можно объединить в единый ресурс `Task` с `view` (AIP-157).
     4. **AIP-142 (имена временных полей):** сохранены текущие имена из `app/domain/garden.ts`
        (`createdAt`, `performedAt`, `start`/`end`) вместо `createTime`, `performTime`,
@@ -81,7 +81,7 @@ tags:
   - name: Tasks
     description: Месячный план работ, погодные рекомендации и завершение задач
   - name: CareRecords
-    description: История выполненных работ и ручное внесение ухода
+    description: История выполненных работ
   - name: Locations
     description: Поиск населённых пунктов для локации участка
 
@@ -654,38 +654,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-    post:
-      tags: [Tasks]
-      operationId: createTask
-      summary: Создать пользовательскую задачу
-      description: |
-        Стандартный `Create` (AIP-133) пользовательской задачи (`source: user`, `type: other`,
-        `status: open`) в плане выбранного участка на указанную календарную дату.
-        Соответствует `GardenRepository.createTask(input)`.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateTaskRequest'
-      responses:
-        '201':
-          description: Созданная пользовательская задача
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/PermissionDenied'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
   /v1/tasks/{taskId}:
     parameters:
       - $ref: '#/components/parameters/TaskId'
@@ -726,7 +694,7 @@ paths:
       summary: Отметить задачу выполненной
       description: |
         Resource-based custom `POST` method (AIP-136). Атомарно переводит задачу в статус
-        `completed` и создаёт связанную запись `CareRecord` (`source: task`) с локальной датой
+        `completed` и создаёт связанную запись `CareRecord` с локальной датой
         участка и точным временем выполнения `performedAt`.
 
         Операция идемпотентна: повторный вызов для уже завершённой задачи возвращает
@@ -808,40 +776,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-    post:
-      tags: [CareRecords]
-      operationId: createCareRecord
-      summary: Добавить ручную запись о выполненной работе
-      description: |
-        Стандартный `Create` (AIP-133) ручной записи ухода (`source: manual`, без `taskId` и
-        `performedAt`) для существующего участка. Дата `performedDate` не может быть позднее
-        текущего локального дня участка; при указании `plantId` посадка должна принадлежать
-        этому участку; при `type: treatment` обязательны `productName` и `dosage`.
-        Соответствует `GardenRepository.createCareRecord(plotId, input)`.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateCareRecordRequest'
-      responses:
-        '201':
-          description: Созданная запись ухода
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CareRecord'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/PermissionDenied'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
   /v1/careRecords/{careRecordId}:
     parameters:
       - $ref: '#/components/parameters/CareRecordId'
@@ -861,43 +795,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CareRecord'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/PermissionDenied'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-    patch:
-      tags: [CareRecords]
-      operationId: updateCareRecord
-      summary: Обновить ручную запись ухода
-      description: |
-        Стандартный `Update` через `PATCH` с `updateMask` (AIP-134). Обновляет только записи
-        с подтверждённым ручным происхождением (`source: manual`, без `taskId`), сохраняя
-        неизменными `id`, `plotId`, `source` и `createdAt`. Попытка редактировать запись,
-        созданную при завершении задачи, отклоняется с `FAILED_PRECONDITION` (HTTP 400).
-        Допускается сохранение прежнего `plantId` удалённой посадки при изменении остальных полей.
-        Соответствует `GardenRepository.updateCareRecord(id, input)`.
-      parameters:
-        - $ref: '#/components/parameters/UpdateMask'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateCareRecordRequest'
-      responses:
-        '200':
-          description: Обновлённая ручная запись ухода
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CareRecord'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -1555,12 +1452,6 @@ components:
         - transplanting
         - other
 
-    TaskSource:
-      type: string
-      enum:
-        - system
-        - user
-
     TaskStatus:
       type: string
       enum:
@@ -1574,7 +1465,6 @@ components:
         - plotId
         - title
         - date
-        - source
         - type
         - status
       properties:
@@ -1594,8 +1484,6 @@ components:
           example: Профилактическая обработка яблони
         date:
           $ref: '#/components/schemas/CalendarDate'
-        source:
-          $ref: '#/components/schemas/TaskSource'
         type:
           $ref: '#/components/schemas/CareWorkType'
         status:
@@ -1604,20 +1492,6 @@ components:
           type: string
           format: uuid
           example: 6ba7b810-9dad-11d1-80b4-00c04fd430c8
-
-    CreateTaskRequest:
-      type: object
-      required:
-        - title
-        - date
-      properties:
-        title:
-          type: string
-          minLength: 1
-          description: Название пользовательской задачи (крайние пробелы очищаются сервером)
-          example: Проверить подвязку томатов
-        date:
-          $ref: '#/components/schemas/CalendarDate'
 
     MonthlyTaskGroup:
       type: string
@@ -1832,12 +1706,6 @@ components:
           description: Идентификатор созданной (или уже существовавшей) записи `CareRecord`
           example: f47ac10b-58cc-4372-a567-0e02b2c3d479
 
-    CareRecordSource:
-      type: string
-      enum:
-        - manual
-        - task
-
     CareRecord:
       type: object
       required:
@@ -1857,8 +1725,6 @@ components:
           format: uuid
           readOnly: true
           example: 550e8400-e29b-41d4-a716-446655440000
-        source:
-          $ref: '#/components/schemas/CareRecordSource'
         plantId:
           type: string
           format: uuid
@@ -1866,9 +1732,7 @@ components:
         taskId:
           type: string
           format: uuid
-          description: Идентификатор завершённой задачи (отсутствует у ручных записей)
-        taskSource:
-          $ref: '#/components/schemas/TaskSource'
+          description: Идентификатор завершённой задачи
         taskTitle:
           type: string
           example: Профилактическая обработка яблони
@@ -1890,52 +1754,6 @@ components:
           readOnly: true
         createdAt:
           $ref: '#/components/schemas/UtcTimestamp'
-
-    CreateCareRecordRequest:
-      type: object
-      required:
-        - performedDate
-        - type
-      properties:
-        performedDate:
-          $ref: '#/components/schemas/CalendarDate'
-        type:
-          $ref: '#/components/schemas/CareWorkType'
-        plantId:
-          type: string
-          format: uuid
-          description: Посадка участка (должна принадлежать `plotId`)
-        productName:
-          type: string
-          minLength: 1
-          description: 'Обязателен при `type: treatment`; для остальных типов игнорируется'
-          example: Скор
-        dosage:
-          type: string
-          minLength: 1
-          description: 'Обязательна при `type: treatment`; для остальных типов игнорируется'
-          example: 2 мл на 10 л воды
-
-    UpdateCareRecordRequest:
-      type: object
-      properties:
-        performedDate:
-          $ref: '#/components/schemas/CalendarDate'
-        type:
-          $ref: '#/components/schemas/CareWorkType'
-        plantId:
-          type: string
-          format: uuid
-          nullable: true
-          description: Посадка участка (`null` с `updateMask` очищает связь)
-        productName:
-          type: string
-          nullable: true
-          description: 'Обязателен при `type: treatment`; для остальных типов очищается'
-        dosage:
-          type: string
-          nullable: true
-          description: 'Обязательна при `type: treatment`; для остальных типов очищается'
 
     ListCareRecordsResponse:
       type: object

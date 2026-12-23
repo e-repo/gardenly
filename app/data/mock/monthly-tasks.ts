@@ -75,7 +75,6 @@ export function createSystemTaskExamples(plots: Plot[], now: Date): Task[] {
       ...task,
       plotId: plot.id,
       date: `${month}-${day}`,
-      source: 'system',
       status: 'open',
     }));
   });

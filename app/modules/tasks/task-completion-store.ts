@@ -6,7 +6,6 @@ import { useErrorNotificationsStore } from '~/shared/error-notifications-store';
 export interface CompletionNotice {
   plotId: string;
   taskId: string;
-  source: Task['source'];
   recordId: string;
 }
 
@@ -39,7 +38,6 @@ export const useTaskCompletionStore = defineStore('task-completion', () => {
       notice.value = {
         plotId: task.plotId,
         taskId: task.id,
-        source: task.source,
         recordId: result.recordId,
       };
       return true;

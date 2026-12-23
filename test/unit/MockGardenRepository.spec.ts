@@ -361,7 +361,6 @@ describe('MockGardenRepository', () => {
     expect(careRecords.map((record) => record.id)).toEqual([
       'dacha-pruning-2026-05-10',
       'dacha-treatment-2026-04-20',
-      'dacha-manual-treatment-2026-04-05',
     ]);
     expect(careRecords.every((record) => record.plotId === 'dacha')).toBe(true);
 
@@ -380,23 +379,6 @@ describe('MockGardenRepository', () => {
     await expect(repository.getCareRecords('missing-plot')).resolves.toEqual(
       [],
     );
-  });
-
-  it('returns a manual treatment without a task id', async () => {
-    const repository = createRepository();
-
-    const careRecords = await repository.getCareRecords('dacha');
-    const manualRecord = careRecords.find(
-      (record) => record.id === 'dacha-manual-treatment-2026-04-05',
-    );
-
-    expect(manualRecord).toMatchObject({
-      type: 'treatment',
-      performedDate: '2026-04-05',
-      productName: 'Скор',
-      dosage: '2 мл на 10 л воды',
-    });
-    expect(manualRecord?.taskId).toBeUndefined();
   });
 
   it('returns a stable mock user profile', async () => {

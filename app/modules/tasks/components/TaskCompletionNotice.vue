@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { RouterLink, useRoute } from 'vue-router';
-import UserTaskTag from '~/shared/components/UserTaskTag.vue';
 import { useTaskCompletionStore } from '../task-completion-store';
 
 const completion = useTaskCompletionStore();
@@ -33,7 +32,6 @@ watch(
     "
   >
     <div>
-      <UserTaskTag v-if="completion.notice.source === 'user'" class="me-2" />
       <span>
         {{ $t('pages.tasks.completion.notice') }}
         <RouterLink

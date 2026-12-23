@@ -11,7 +11,6 @@ import type {
   Culture,
   CultureCategory,
   GardenRepository,
-  ManualCareInput,
   MonthlyPlanSummary,
   MonthlyTask,
   MonthlyTaskGroup,
@@ -19,7 +18,6 @@ import type {
   MonthlyTasksPageRequest,
   NewPlantInput,
   NewPlotInput,
-  NewTaskInput,
   PlotLocation,
   Plant,
   PlantCategorySummary,
@@ -37,7 +35,7 @@ import type {
   UserProfile,
   WeatherForecast,
 } from '~/domain/garden';
-import { careWorkTypes, monthlyTaskGroups } from '~/domain/garden';
+import { monthlyTaskGroups } from '~/domain/garden';
 import {
   localCalendarDate,
   isCalendarDate,
@@ -274,34 +272,20 @@ function careQueryKey(
   return JSON.stringify([plotId, plantId, period?.start, period?.end]);
 }
 
-function hasTreatmentDetails(input: CompleteTaskInput | ManualCareInput) {
+function hasTreatmentDetails(input: CompleteTaskInput) {
   return isNonEmptyString(input.productName) && isNonEmptyString(input.dosage);
 }
 
-function isValidWorkDate(date: string, timeZone: string) {
-  return (
-    isCalendarDate(date) && date <= localCalendarDate(new Date(), timeZone)
-  );
-}
-
-function manualFields(input: ManualCareInput): ManualCareInput {
-  return {
-    type: input.type,
-    performedDate: input.performedDate,
-    plantId: input.plantId,
-    productName:
-      input.type === 'treatment' ? input.productName?.trim() : undefined,
-    dosage: input.type === 'treatment' ? input.dosage?.trim() : undefined,
-  };
+export interface MockGardenSeed {
+  tasks?: readonly Task[];
+  careRecords?: readonly CareRecord[];
 }
 
 export class MockGardenRepository implements GardenRepository {
   private readonly plots: Plot[] = structuredClone(plotsData as Plot[]);
   private plants: Plant[] = structuredClone(plantsData);
   private tasks: Task[];
-  private readonly careRecords = structuredClone(
-    careRecordsData as CareRecord[],
-  );
+  private readonly careRecords: CareRecord[];
   private readonly careCursors = new Map<
     string,
     { query: string; cursor: CareCursor }
@@ -319,14 +303,19 @@ export class MockGardenRepository implements GardenRepository {
   >();
   private plotCounter = 0;
   private plantCounter = 0;
-  private taskCounter = 0;
 
   constructor(
     now = new Date(),
     private readonly readForecast: ReadForecast = prepareForecast(now),
     private readonly readHistory?: (plotId: string) => readonly CareRecord[],
+    seed?: MockGardenSeed,
   ) {
-    this.tasks = createSystemTaskExamples(this.plots, now);
+    this.tasks = seed?.tasks
+      ? structuredClone([...seed.tasks])
+      : createSystemTaskExamples(this.plots, now);
+    this.careRecords = seed?.careRecords
+      ? structuredClone([...seed.careRecords])
+      : structuredClone(careRecordsData as CareRecord[]);
   }
 
   getProfile(): Promise<UserProfile> {
@@ -572,62 +561,6 @@ export class MockGardenRepository implements GardenRepository {
     const weather = weatherByPlot[plotId];
 
     return Promise.resolve(weather ? structuredClone(weather) : null);
-  }
-
-  private manualInputError(
-    plotId: string,
-    input: ManualCareInput,
-    original?: CareRecord,
-  ): Error | null {
-    const plot = this.plots.find((item) => item.id === plotId);
-    if (!plot) return new Error('Участок не найден');
-    if (
-      input.plantId !== undefined &&
-      input.plantId !== original?.plantId &&
-      !this.plants.some(
-        (plant) => plant.plotId === plotId && plant.id === input.plantId,
-      )
-    ) {
-      return new Error('Посадка не найдена на участке');
-    }
-    if (
-      !careWorkTypes.includes(input.type) ||
-      (input.type === 'treatment' && !hasTreatmentDetails(input)) ||
-      !isValidWorkDate(input.performedDate, plot.location.timezone)
-    ) {
-      return new Error('Некорректные данные работы');
-    }
-    return null;
-  }
-
-  createCareRecord(
-    plotId: string,
-    input: ManualCareInput,
-  ): Promise<CareRecord> {
-    const error = this.manualInputError(plotId, input);
-    if (error) return Promise.reject(error);
-    const record: CareRecord = {
-      id: crypto.randomUUID(),
-      plotId,
-      source: 'manual',
-      createdAt: utcInstant(new Date()),
-      ...manualFields(input),
-    };
-    this.careRecords.push(record);
-    return Promise.resolve(structuredClone(record));
-  }
-
-  updateCareRecord(id: string, input: ManualCareInput): Promise<CareRecord> {
-    const index = this.careRecords.findIndex((record) => record.id === id);
-    const current = this.careRecords[index];
-    if (current?.source !== 'manual' || current.taskId !== undefined) {
-      return Promise.reject(new Error('Ручная запись не найдена'));
-    }
-    const error = this.manualInputError(current.plotId, input, current);
-    if (error) return Promise.reject(error);
-    const updated = { ...current, ...manualFields(input) };
-    this.careRecords[index] = updated;
-    return Promise.resolve(structuredClone(updated));
   }
 
   private plotCareRecords(plotId: string): CareRecord[] {
@@ -909,31 +842,6 @@ export class MockGardenRepository implements GardenRepository {
     );
   }
 
-  createTask(input: NewTaskInput): Promise<Task> {
-    if (!this.plots.some((plot) => plot.id === input.plotId)) {
-      return Promise.reject(new Error('Участок не найден'));
-    }
-    if (!isNonEmptyString(input.title) || !isCalendarDate(input.date)) {
-      return Promise.reject(
-        new Error('Название и корректная дата задачи обязательны'),
-      );
-    }
-
-    this.taskCounter += 1;
-    const task: Task = {
-      id: `user-task-${String(this.taskCounter)}`,
-      plotId: input.plotId,
-      title: input.title.trim(),
-      date: input.date,
-      source: 'user',
-      type: 'other',
-      status: 'open',
-    };
-    this.tasks.push(task);
-
-    return Promise.resolve(structuredClone(task));
-  }
-
   getTask(id: string): Promise<TaskDetails | null> {
     const task = this.tasks.find((candidate) => candidate.id === id);
     if (!task) {
@@ -987,9 +895,7 @@ export class MockGardenRepository implements GardenRepository {
       id: crypto.randomUUID(),
       plotId: task.plotId,
       plantId: task.plantId,
-      source: 'task',
       taskId: task.id,
-      taskSource: task.source,
       taskTitle: task.title,
       performedDate: localCalendarDate(
         new Date(input.performedAt),

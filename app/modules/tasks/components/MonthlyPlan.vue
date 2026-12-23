@@ -2,11 +2,9 @@
 import { RouterLink } from 'vue-router';
 import { localCalendarDate } from '~/domain/calendar';
 import type { MonthlyTaskGroup, Plot, Task } from '~/domain/garden';
-import UserTaskTag from '~/shared/components/UserTaskTag.vue';
 import { useTaskCompletionStore } from '../task-completion-store';
 import { useMonthlyPlan } from '../use-monthly-plan';
 import MonthlyProgress from './MonthlyProgress.vue';
-import TaskCreateDialog from './TaskCreateDialog.vue';
 
 const groupStyles: Record<
   MonthlyTaskGroup,
@@ -80,11 +78,6 @@ function belongsToPlan(task: Task): boolean {
   return task.plotId === props.plot.id && task.date.slice(0, 7) === month.value;
 }
 
-function showCreatedTask(task: Task): void {
-  if (!belongsToPlan(task)) return;
-  void refreshPlan({ group: 'any-weather', taskId: task.id });
-}
-
 watch(
   () => completion.lastChangedTask,
   (task) => {
@@ -119,22 +112,13 @@ watch(
     variant="outlined"
     class="monthly-plan"
   >
-    <div class="d-flex align-center justify-space-between pe-3 py-1">
-      <v-card-title :id="headingId" tag="h2" class="text-wrap flex-shrink-1">
-        {{
-          $t('pages.tasks.planTitle', {
-            month: $t(`pages.tasks.months.${monthNumber}`),
-          })
-        }}
-      </v-card-title>
-      <div v-show="plan.status === 'ready'" class="flex-shrink-0">
-        <TaskCreateDialog
-          :plot="plot"
-          @opened="observedAt = $event"
-          @created="showCreatedTask"
-        />
-      </div>
-    </div>
+    <v-card-title :id="headingId" tag="h2" class="text-wrap">
+      {{
+        $t('pages.tasks.planTitle', {
+          month: $t(`pages.tasks.months.${monthNumber}`),
+        })
+      }}
+    </v-card-title>
     <p v-if="plotDateHint" class="px-4 pb-2 text-body-2">
       {{ $t('pages.tasks.plotDateHint', { date: plotDateHint }) }}
     </p>
@@ -301,10 +285,6 @@ watch(
                         <span class="d-block text-body-1 font-weight-medium">{{
                           task.title
                         }}</span>
-                        <UserTaskTag
-                          v-if="task.source === 'user'"
-                          class="mt-1"
-                        />
                         <span v-if="task.target" class="d-block text-body-2">{{
                           task.target
                         }}</span>

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import type { CareRecord, CarePeriod, Plant, Plot } from '~/domain/garden';
+import type { CarePeriod, Plant, Plot } from '~/domain/garden';
 import { buildPlantLabels } from '~/domain/plant-labels';
 import { loadInitialPlantCatalog } from '../plant-options';
 import { useCareRecords } from '../use-care-records';
 import CarePlantSelect from './CarePlantSelect.vue';
-import CareRecordDialog from './CareRecordDialog.vue';
 import CarePeriodField from './CarePeriodField.vue';
 import CareTimeline from './CareTimeline.vue';
 
@@ -17,7 +16,6 @@ const cultureNames = shallowRef<Map<string, string>>();
 const initialPlantIds = shallowRef<string[]>([]);
 const knownPlants = shallowRef<Map<string, Plant>>(new Map());
 const plantsLoaded = shallowRef(false);
-const dialog = shallowRef<{ record?: CareRecord }>();
 const plantError = shallowRef(false);
 const { page, failed, reload, loadMore } = useCareRecords(
   repository,
@@ -172,17 +170,6 @@ function retry() {
   if (failed.value) reload();
 }
 
-function saved(record: CareRecord) {
-  dialog.value = undefined;
-  if (plantId.value && plantId.value !== record.plantId) plantId.value = null;
-  if (period.value) {
-    const day = record.performedDate;
-    if (day < period.value.start || day > period.value.end)
-      period.value = undefined;
-  }
-  reload();
-}
-
 onMounted(loadPlants);
 </script>
 
@@ -208,28 +195,6 @@ onMounted(loadPlants);
         />
         <CarePeriodField v-model="period" />
       </div>
-      <v-btn
-        v-if="plants && page"
-        block
-        class="text-none mb-5"
-        prepend-icon="mdi-plus"
-        color="primary"
-        min-height="44"
-        @click="dialog = {}"
-      >
-        {{ $t('pages.history.add') }}
-      </v-btn>
-      <CareRecordDialog
-        v-if="dialog && plants"
-        :record="dialog.record"
-        :default-plant-id="dialog.record ? undefined : plantId"
-        :plot="plot"
-        :initial-plant-ids="initialPlantIds"
-        :plants="plants"
-        @plants-loaded="mergeKnownPlants"
-        @saved="saved"
-        @close="dialog = undefined"
-      />
       <template v-if="failed || plantError">
         <p role="alert">{{ $t('pages.history.loadError') }}</p>
         <v-btn variant="text" color="primary" @click="retry">{{
@@ -251,7 +216,6 @@ onMounted(loadPlants);
         :records="page.records"
         :plants="plants"
         :time-zone="plot.location.timezone"
-        @edit="dialog = { record: $event }"
       />
       <v-infinite-scroll
         v-if="plants && page?.nextPageToken"

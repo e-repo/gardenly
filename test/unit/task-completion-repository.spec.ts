@@ -29,24 +29,43 @@ describe('Task details and completion repository', () => {
     if (details) details.task.status = 'completed';
     expect((await repository.getTask(normalTaskId))?.task.status).toBe('open');
 
-    const userTask = await repository.createTask({
-      title: 'Inspect manually',
-      plotId: 'dacha',
-      date: '2026-05-01',
-    });
-    await expect(repository.getTask(userTask.id)).resolves.toEqual({
-      task: userTask,
+    const withoutInstruction = await repository.getTask(
+      'system-prune-currants',
+    );
+    expect(withoutInstruction).toMatchObject({
+      task: { id: 'system-prune-currants', status: 'open' },
+      instruction: undefined,
     });
   });
 
   it('includes the current plant name on a later page and keeps the task after plant deletion', async () => {
-    const repository = createRepository();
     const plantId = 'apple-antonovka';
-    await repository.createTask({
-      plotId: 'dacha',
-      title: 'Earlier task',
-      date: '2026-05-01',
-    });
+    const repository = new MockGardenRepository(
+      new Date(performedAt),
+      undefined,
+      undefined,
+      {
+        tasks: [
+          {
+            id: 'earlier-system-task',
+            plotId: 'dacha',
+            title: 'Earlier task',
+            date: '2026-05-01',
+            type: 'pruning',
+            status: 'open',
+          },
+          {
+            id: normalTaskId,
+            plotId: 'dacha',
+            title: 'Обрезать сухие ветви яблони',
+            date: '2026-05-05',
+            type: 'pruning',
+            status: 'open',
+            plantId,
+          },
+        ],
+      },
+    );
     const { nextPageToken: pageToken } = await repository.getMonthlyTasks(
       'dacha',
       '2026-05',
@@ -143,7 +162,6 @@ describe('Task details and completion repository', () => {
           plotId: 'dacha',
           plantId: 'apple-antonovka',
           taskId: normalTaskId,
-          taskSource: 'system',
           type: 'pruning',
           performedAt,
         }),

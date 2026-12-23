@@ -33,6 +33,7 @@ test('confirms ordinary task completion, shows timer snackbar and opens history 
     .evaluate((main) => getComputedStyle(main).backgroundColor);
   await expect(actions).toHaveCSS('background-color', background);
   await expect(actions.getByRole('heading')).toHaveCount(0);
+  await expect(actions.getByRole('button')).toHaveCount(0);
   const back = actions.getByRole('link', { name: 'К списку задач' });
   await expect(back).toHaveText('');
   const completion = page.getByRole('button', { name: 'Отметить выполненной' });
